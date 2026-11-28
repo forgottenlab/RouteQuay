@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AdoptionError, configDigest, type Probe } from '../../../packages/core/src/xray-adoption.ts';
 import { canonicalCidr, cidrContains, hardenRemoteScript, managedXrayPorts, runHarden, type HardenRemote, type HardenRequest, type HardenTransport } from '../../../packages/core/src/host-harden.ts';
-import { parseHardenArguments, renderHardenResult } from '../src/vpncp.ts';
+import { main, parseHardenArguments, renderHardenResult } from '../src/vpncp.ts';
 
 const scriptPath = join(import.meta.dirname, '../../../packages/core/src/host-harden.py');
 const clientId = '00000000-0000-4000-8000-000000000001';
@@ -21,7 +23,7 @@ function python(code: string, payload: unknown) {
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
-const driver = `
+const fixtureDriver = `
 import importlib.util, json, sys, copy, os, base64, tempfile, subprocess
 path = sys.argv[1]
 spec = importlib.util.spec_from_file_location('host_harden', path)
@@ -42,6 +44,9 @@ def run(state, request, mode="plan"):
     host = mod.FixtureHost(copy.deepcopy(state))
     result = mod.plan_host(host, request) if mode == "plan" else mod.apply_host(host, request)
     return result, host.state
+`;
+
+const driver = fixtureDriver + `
 base = fresh()
 plan_req = {"mode":"plan","cidrs":["203.0.113.10/24"],"sshPort":22,"xrayPorts":[9443]}
 planned, planned_state = run(base, plan_req)
@@ -252,11 +257,13 @@ function transportFor(config: ReturnType<typeof managedConfig>, directory: strin
 }
 
 const readyRemote = (request: HardenRequest): HardenRemote => ({
-  ok: true, changed: request.mode === 'apply', backend: 'nftables', firewall: 'read', firewallHash: 'a'.repeat(64),
+  ok: true, mode: request.mode, changed: request.mode === 'apply', backend: 'nftables', firewall: 'read', firewallHash: 'a'.repeat(64),
   policy: 'drop', sshPort: 22, xrayPorts: request.xrayPorts, cidrs: request.cidrs, sshSourceCovered: true,
   sshSourceRestricted: true, sshKeyOnly: 'unchanged', sandbox: 'unchanged', cloudSecurityGroup: 'unchanged',
   fail2ban: 'not-enabled', fail2banReason: 'ssh-source-restricted', blockers: [],
-  actions: [{ op: 'add-allow', backend: 'nftables', port: 22, cidr: request.cidrs[0] }, { op: 'set-policy-drop', backend: 'nftables' }]
+  actions: request.mode === 'apply' ? [] : [
+    { op: 'add-allow', backend: 'nftables', port: 22, cidr: request.cidrs[0] }, { op: 'set-policy-drop', backend: 'nftables' }
+  ]
 });
 
 test('plan is read-only, apply is explicit, and the managed port is not a second hardcoded list', async () => {
@@ -332,4 +339,188 @@ test('harden rejects conflicting modes and does not invent a CIDR', () => {
   assert.equal(JSON.parse(missing.stdout).code, 'SETUP_REQUIRED');
   assert.equal(missing.stdout.includes('vless://'), false);
   assert.equal(missing.stdout.includes(privateKey), false);
+});
+
+const integrityDriver = fixtureDriver + `
+from unittest.mock import patch
+scenario = json.load(sys.stdin)["scenario"]
+request = {"mode": "apply", "cidrs": ["203.0.113.10/24"], "sshPort": 22, "xrayPorts": [9443]}
+plan = mod.plan_host(mod.FixtureHost(fresh()), request)
+request["expectedFirewallHash"] = plan["firewallHash"]
+
+class FaultHost(mod.FixtureHost):
+    def run(self, args):
+        body = self.state.get("files", {}).get(mod.SANDBOX_DROPIN)
+        if scenario == "rollback-write-failure" and args[:2] == ["write-file", mod.SANDBOX_DROPIN] and body == mod.SANDBOX_BODY:
+            return 1, ""
+        if body == "operator fixture body" and args == ["systemctl", "restart", "xray"]:
+            if scenario == "rollback-restart-failure":
+                return 1, ""
+            if scenario == "rollback-unverified":
+                self.state["restarted"] = True
+        if scenario == "rollback-unverified" and self.state.get("restarted") and args == ["systemctl", "is-active", "xray"]:
+            return 124, ""
+        if scenario == "post-listener-read-failure" and body == mod.SANDBOX_BODY and args[0] == "ss":
+            return 124, ""
+        if scenario == "partial" and args[:3] == ["nft", "add", "rule"]:
+            return 1, ""
+        if scenario == "first-action-failure" and args[:3] == ["nft", "add", "chain"]:
+            return 1, ""
+        return super().run(args)
+
+if scenario in ("service-inactive", "post-probe-failure", "pending-actions"):
+    if scenario == "post-probe-failure":
+        after = OSError("fixture-only probe error")
+    elif scenario == "pending-actions":
+        after = {**plan, "actions": [{"op": "add-allow"}]}
+    else:
+        after = {**plan, "blockers": ["HARDEN_XRAY_NOT_ACTIVE"], "actions": []}
+    with patch.object(mod, "build_plan", side_effect=[plan, after]), patch.object(mod, "perform", return_value=True):
+        result = mod.apply_host(mod.FixtureHost(fresh()), request)
+elif scenario == "baseline-changed":
+    result = mod.apply_host(mod.FixtureHost(fresh()), {**request, "expectedFirewallHash": "stale"})
+else:
+    state = fresh(sandboxBreaks=scenario.startswith("rollback"), files={mod.SANDBOX_DROPIN: "operator fixture body"})
+    result = mod.apply_host(FaultHost(state), request)
+print(json.dumps(result))
+`;
+
+test('apply retains post-check blockers and refuses success after Xray becomes inactive', () => {
+  const result = python(integrityDriver, { scenario: 'service-inactive' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'HARDEN_XRAY_NOT_ACTIVE');
+  assert.deepEqual(result.blockers, ['HARDEN_XRAY_NOT_ACTIVE']);
+  assert.equal(result.changed, true);
+});
+
+test('apply does not claim sandbox rollback when the old drop-in cannot be restored', () => {
+  const result = python(integrityDriver, { scenario: 'rollback-write-failure' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'HARDEN_SANDBOX_ROLLBACK_FAILED');
+  assert.equal(result.rollback, 'failed');
+});
+
+test('apply distinguishes verified recovery, recovery failures and an unverified service', () => {
+  for (const [scenario, code, rollback] of [
+    ['rollback-verified', 'HARDEN_SANDBOX_ROLLED_BACK', 'verified'],
+    ['rollback-restart-failure', 'HARDEN_SANDBOX_ROLLBACK_FAILED', 'failed'],
+    ['rollback-unverified', 'HARDEN_SANDBOX_ROLLBACK_UNVERIFIED', 'unknown']
+  ]) {
+    const result = python(integrityDriver, { scenario });
+    assert.equal(result.ok, false, scenario);
+    assert.equal(result.code, code, scenario);
+    assert.equal(result.rollback, rollback, scenario);
+    assert.equal(result.changed, true, scenario); // Earlier firewall changes remain.
+  }
+});
+
+test('apply distinguishes preflight refusal, an uncertain action and an incomplete post-check', () => {
+  for (const [scenario, code, changed] of [
+    ['baseline-changed', 'HARDEN_BASELINE_CHANGED', false],
+    ['first-action-failure', 'HARDEN_APPLY_FAILED', null],
+    ['post-probe-failure', 'HARDEN_POSTCHECK_UNVERIFIED', true],
+    ['post-listener-read-failure', 'HARDEN_POSTCHECK_UNVERIFIED', true],
+    ['pending-actions', 'HARDEN_POSTCHECK_INCOMPLETE', true]
+  ]) {
+    const result = python(integrityDriver, { scenario });
+    assert.equal(result.ok, false, String(scenario));
+    assert.equal(result.code, code, String(scenario));
+    assert.equal(result.changed, changed, String(scenario));
+  }
+});
+
+test('a Python partial-change failure reaches the CLI JSON and text outputs', async context => {
+  const partial = python(integrityDriver, { scenario: 'partial' });
+  const failedRollback = python(integrityDriver, { scenario: 'rollback-write-failure' });
+  assert.equal(partial.ok, false);
+  assert.equal(partial.changed, true);
+  const root = mkdtempSync(join(tmpdir(), 'routequay-harden-'));
+  const config = managedConfig();
+  saved(root, config);
+  let reply: unknown = { ...partial, details: privateKey, stderr: clientId };
+  let remoteExit = 0;
+  let failFinalProbe = false;
+  let probes = 0;
+  let applyDispatched = false;
+  const output = context.mock.method(console, 'log', () => {});
+  const ssh = context.mock.method(childProcess, 'spawnSync', (command: string, args: string[], options?: { input?: string }) => {
+    assert.equal(command, 'ssh');
+    assert.ok(Array.isArray(args));
+    let body: unknown;
+    if (args.includes('-G')) {
+      return { status: 0, stdout: 'hostname 192.0.2.10\nuser root\nport 22\n', stderr: '' };
+    }
+    const remoteCommand = args.at(-1) as string;
+    const encoded = /ROUTEQUAY_HARDEN_REQUEST_B64='([A-Za-z0-9+/=]+)'/.exec(remoteCommand)?.[1];
+    if (encoded) {
+      const request = JSON.parse(Buffer.from(encoded, 'base64').toString()) as HardenRequest;
+      if (request.mode === 'apply') {
+        applyDispatched = true;
+        return { status: remoteExit, stdout: JSON.stringify(reply), stderr: privateKey };
+      }
+      body = readyRemote(request);
+    } else {
+      assert.ok(options && 'input' in options);
+      probes++;
+      if (failFinalProbe && probes === 3) return { status: 255, stdout: '', stderr: privateKey };
+      body = { ok: true, probe: { config, layout: 'single-file', service: 'active', diskMatchesRunning: true } };
+    }
+    return { status: 0, stdout: JSON.stringify(body), stderr: '' };
+  });
+  syncBuiltinESMExports();
+  try {
+    const args = ['harden', 'node-a', '--data-dir', root, '--apply'];
+    const env = { ROUTEQUAY_CONFIG: join(root, 'missing.json') };
+    async function check(expected: { status: string; changed: boolean | null; code: string; exit: number; rollback?: string }) {
+      probes = 0;
+      const jsonExit = await main([...args, '--json'], env);
+      const json = String(output.mock.calls.at(-1)?.arguments[0]);
+      const result = JSON.parse(json);
+      probes = 0;
+      const textExit = await main(args, env);
+      const message = String(output.mock.calls.at(-1)?.arguments[0]);
+      assert.equal(result.changed, expected.changed);
+      assert.equal(result.status, expected.status);
+      assert.equal(result.code, expected.code);
+      assert.equal(result.rollback, expected.rollback);
+      assert.equal(jsonExit, expected.exit);
+      assert.equal(textExit, jsonExit);
+      assert.ok(message.includes(expected.status));
+      assert.ok(message.includes(expected.code));
+      if (expected.rollback) assert.ok(message.includes(expected.rollback));
+      for (const sensitive of [privateKey, clientId, '203.0.113.0/24', '192.0.2.10']) {
+        assert.ok(!json.includes(sensitive) && !message.includes(sensitive));
+      }
+      return result;
+    }
+    await check({ status: 'partial', changed: true, code: 'HARDEN_APPLY_FAILED', exit: 4 });
+    assert.equal(applyDispatched, true);
+
+    reply = failedRollback;
+    await check({ status: 'rollback-failed', changed: true, code: 'HARDEN_SANDBOX_ROLLBACK_FAILED', exit: 4, rollback: 'failed' });
+
+    reply = { ok: false, changed: false, code: 'HARDEN_SANDBOX_ROLLED_BACK', rollback: 'verified' };
+    await check({ status: 'failed-restored', changed: false, code: 'HARDEN_SANDBOX_ROLLED_BACK', exit: 3, rollback: 'verified' });
+
+    reply = { ok: false, changed: null, code: privateKey, blockers: [clientId], cidrs: ['203.0.113.0/24'] };
+    const unknown = await check({ status: 'unknown', changed: null, code: 'HARDEN_APPLY_FAILED', exit: 4 });
+    assert.deepEqual(unknown.blockers, ['HARDEN_REMOTE_FAILED']);
+
+    const completeReply = { ok: true, mode: 'apply', changed: true, blockers: [], actions: [] };
+    reply = completeReply;
+    remoteExit = 255;
+    await check({ status: 'unknown', changed: null, code: 'SSH_UNAVAILABLE', exit: 4 });
+
+    remoteExit = 0;
+    failFinalProbe = true;
+    await check({ status: 'unknown', changed: true, code: 'HARDEN_POSTCHECK_UNVERIFIED', exit: 4 });
+
+    failFinalProbe = false;
+    reply = { ...completeReply, blockers: ['HARDEN_XRAY_NOT_ACTIVE'] };
+    const incomplete = await check({ status: 'partial', changed: true, code: 'HARDEN_XRAY_NOT_ACTIVE', exit: 3 });
+    assert.deepEqual(incomplete.blockers, ['HARDEN_XRAY_NOT_ACTIVE']);
+  } finally {
+    ssh.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

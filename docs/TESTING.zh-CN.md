@@ -121,6 +121,8 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 Xray 端口来自夹具配置里的托管入站。回环地址上的入站不计入。测试使用 `9443`，用来确认命令不会另写一份固定端口清单。云安全组字段保持 `unchanged`，脚本里没有云 API 调用。SSH 若不能确认公钥登录，不会重载 ssh。沙箱未能让 xray 保持活动时，只回滚这次写入的 drop-in，不删除已经追加的放行。终端和 JSON 不断言 UUID、私钥或 `vless://`。`setup` 的安装脚本不调用 `harden`，外部不通时的 `CHECK_FIREWALL_AND_CLOUD_RULES` 仍写明本次未修改规则。
 
+应用回归使用 Python 夹具和 CLI 假 SSH 传输。用例覆盖应用后服务异常、探测失败、仍有待执行动作、部分变更及沙箱恢复故障。应用失败时保留受信任的错误码和 blocker，`changed: true` 表示已确认有变更，`false` 表示已确认没有剩余变更，`null` 表示无法确认是否发生变更。失败状态 `unknown` 也可与 `changed: true` 同时出现，表示已知有变更、最终状态仍待核对。`rollback: verified` 指本次配置恢复已经验证，先前追加的防火墙变更仍可能保留。终端和 JSON 使用相同的状态、错误码和退出码。
+
 这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异，也不代表已经在 VPS 上执行过这套默认。
 
 ### 2026-11-28 主机加固本地检查

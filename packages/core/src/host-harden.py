@@ -708,7 +708,7 @@ class FixtureHost:
 def rule_from_argv(args):
     if args[:3] == ['ct', 'state', 'established,related']:
         return {'kind': 'established', 'broad': False, 'comment': args[-1]}
-    if args[:2] == ['iif', 'lo']:
+    if args[:2] in (['iif', 'lo'], ['iifname', 'lo']):
         return {'kind': 'loopback', 'broad': False, 'comment': args[-1]}
     port = int(args[args.index('dport') + 1])
     cidr = canonical_cidr(args[args.index('saddr') + 1])
@@ -752,8 +752,10 @@ def read_allowed(path):
     try:
         with open(path, encoding='utf-8') as source:
             return 0, source.read()
-    except OSError:
+    except FileNotFoundError:
         return 1, ''
+    except (OSError, UnicodeError):
+        return 126, ''
 
 
 def collect_facts(host):
@@ -799,6 +801,8 @@ def collect_facts(host):
         'firewalldRich': [stored_rich(line) for line in rich_lines if line.strip()],
         'sshd': sshd, 'listeners': [] if listener_code else listener_out.splitlines(),
         'xrayActive': active_code == 0 and active_out.strip() == 'active',
+        'xrayStateKnown': xray_state(active_code, active_out) is not None,
+        'listenersReadable': listener_code == 0, 'sshdReadable': sshd_code == 0,
         'sshSource': source, 'sshPortObserved': observed, 'currentAuth': parse_auth(auth_out, source),
         'authorizedKeys': keys_code == 0 and has_public_key(keys_out),
         'sandboxBody': sandbox_out if sandbox_code == 0 else None
@@ -872,8 +876,11 @@ def plan_host(host, request):
 
 
 def apply_host(host, request):
-    facts = collect_facts(host)
-    plan = build_plan(facts, request)
+    try:
+        plan = plan_host(host, request)
+    except Exception:
+        # No mutation has been attempted during the initial probe.
+        return failure({}, 'HARDEN_REMOTE_FAILED')
     if plan['blockers']:
         return failure(plan, plan['blockers'][0])
     expected = request.get('expectedFirewallHash')
@@ -882,30 +889,56 @@ def apply_host(host, request):
     preflight = request.get('expectedPreflightHash')
     if plan.get('preflightFirewallHash') and preflight != plan['preflightFirewallHash']:
         return failure(plan, 'HARDEN_BASELINE_CHANGED')
-    for index, action in enumerate(plan['actions']):
-        code = perform(host, action, request)
-        if code:
-            refused = failure(build_plan(collect_facts(host), request), code)
-            refused['changed'] = index > 0
-            return refused
-    after = build_plan(collect_facts(host), request)
-    if 'set-policy-drop' in [action['op'] for action in plan['actions']] and not after['sshSourceCovered']:
-        return failure(after, 'HARDEN_SSH_PATH_UNCOVERED')
-    changed = bool(plan['actions'])
+    changed = False
+    for action in plan['actions']:
+        try:
+            changed = perform(host, action, request) or changed
+        except ActionFailure as error:
+            try:
+                after = plan_host(host, request)
+            except Exception:
+                after = {}
+            if after.get('backend') == plan['backend'] and after.get('firewallHash') and after['firewallHash'] != expected:
+                changed = True
+            return failure(after, error.code, True if changed else error.changed, error.rollback)
+        except Exception:
+            return failure({}, 'HARDEN_APPLY_STATE_UNKNOWN', True if changed else None)
+    try:
+        facts = collect_facts(host)
+        after = build_plan(facts, request)
+    except Exception:
+        return failure({}, 'HARDEN_POSTCHECK_UNVERIFIED', True if changed else None)
+    if not all(facts[key] for key in ('xrayStateKnown', 'listenersReadable', 'sshdReadable')):
+        return failure(after, 'HARDEN_POSTCHECK_UNVERIFIED', changed)
+    if after['blockers']:
+        return failure(after, after['blockers'][0], changed)
+    if after['actions']:
+        return failure(after, 'HARDEN_POSTCHECK_INCOMPLETE', changed)
     after['mode'] = 'apply'
     after['changed'] = changed
-    after['ok'] = True
-    after['blockers'] = []
     return after
 
 
-def failure(plan, code):
-    body = dict(plan)
-    body['ok'] = False
-    body['mode'] = 'apply'
-    body['changed'] = False
-    body['code'] = code
+def failure(plan, code, changed=False, rollback=None):
+    body = {'ok': False, 'mode': 'apply', 'changed': changed, 'code': code,
+            'blockers': plan.get('blockers', []), 'cloudSecurityGroup': 'unchanged'}
+    if rollback is not None:
+        body['rollback'] = rollback
     return body
+
+
+class ActionFailure(Exception):
+    def __init__(self, code, changed=None, rollback=None):
+        super().__init__(code)
+        self.code = code
+        self.changed = changed
+        self.rollback = rollback
+
+
+def require_mutation(code):
+    if code != 0:
+        raise ActionFailure('HARDEN_APPLY_FAILED')
+    return True
 
 
 def perform(host, action, request):
@@ -913,35 +946,35 @@ def perform(host, action, request):
     if op == 'ensure-chain':
         code, _ = host.run(['nft', 'add', 'table', 'inet', 'routequay'])
         if code not in (0, 1):
-            return 'HARDEN_APPLY_FAILED'
+            raise ActionFailure('HARDEN_APPLY_FAILED')
         code, _ = host.run(['nft', 'add', 'chain', 'inet', 'routequay', 'input',
                             '{ type filter hook input priority 0; policy accept; }'])
-        return None if code == 0 else 'HARDEN_APPLY_FAILED'
+        return require_mutation(code)
     if op == 'add-established':
         family, table, name = target_chain(collect_facts(host))
         argv = ['nft', 'add', 'rule', family, table, name, 'ct', 'state', 'established,related', 'accept',
                 'comment', 'routequay-established']
-        return None if host.run(argv)[0] == 0 else 'HARDEN_APPLY_FAILED'
+        return require_mutation(host.run(argv)[0])
     if op == 'add-loopback':
         family, table, name = target_chain(collect_facts(host))
-        argv = ['nft', 'add', 'rule', family, table, name, 'iif', 'lo', 'accept', 'comment', 'routequay-loopback']
-        return None if host.run(argv)[0] == 0 else 'HARDEN_APPLY_FAILED'
+        argv = ['nft', 'add', 'rule', family, table, name, 'iifname', 'lo', 'accept', 'comment', 'routequay-loopback']
+        return require_mutation(host.run(argv)[0])
     if op == 'add-allow':
         return add_allow(host, action)
     if op == 'set-policy-drop':
         facts = collect_facts(host)
         if not source_covered(facts, request.get('sshPort'), request_cidrs(request), action.get('backend')):
-            return 'HARDEN_SSH_PATH_UNCOVERED'
+            raise ActionFailure('HARDEN_SSH_PATH_UNCOVERED', changed=False)
         if action.get('backend') == 'ufw':
-            return None if host.run(['ufw', 'default', 'deny', 'incoming'])[0] == 0 else 'HARDEN_APPLY_FAILED'
+            return require_mutation(host.run(['ufw', 'default', 'deny', 'incoming'])[0])
         family, table, name = target_chain(facts)
         argv = ['nft', 'chain', family, table, name, '{ policy drop; }']
-        return None if host.run(argv)[0] == 0 else 'HARDEN_APPLY_FAILED'
+        return require_mutation(host.run(argv)[0])
     if op == 'ssh-key-only':
         return apply_ssh(host)
     if op == 'sandbox':
-        return apply_sandbox(host)
-    return 'HARDEN_ACTION_FORBIDDEN'
+        return apply_sandbox(host, request['xrayPorts'])
+    raise ActionFailure('HARDEN_ACTION_FORBIDDEN', changed=False)
 
 
 def request_cidrs(request):
@@ -955,73 +988,119 @@ def add_allow(host, action):
     port = action['port']
     backend = action['backend']
     if rule_present(facts, port, cidr, backend):
-        return None
+        return False
     if backend == 'nftables':
-        return None if host.run(nft_allow_argv(facts, port, cidr))[0] == 0 else 'HARDEN_APPLY_FAILED'
+        return require_mutation(host.run(nft_allow_argv(facts, port, cidr))[0])
     if backend == 'ufw':
         argv = ['ufw', 'allow', 'proto', 'tcp', 'from', cidr, 'to', 'any', 'port', str(port),
                 'comment', comment_for('allow', port, cidr)]
-        return None if host.run(argv)[0] == 0 else 'HARDEN_APPLY_FAILED'
+        return require_mutation(host.run(argv)[0])
     if backend == 'firewalld':
         family = 'ipv6' if address_family(cidr) == 'ip6' else 'ipv4'
         rule = 'rule family="%s" source address="%s" port port="%s" protocol="tcp" accept' % (family, cidr, port)
         query = ['firewall-cmd', '--query-rich-rule=%s' % rule]
         if host.run(query)[0] == 0:
-            return None
-        added = host.run(['firewall-cmd', '--permanent', '--add-rich-rule=%s' % rule])
-        if added[0] != 0:
-            return 'HARDEN_APPLY_FAILED'
-        return None if host.run(['firewall-cmd', '--reload'])[0] == 0 else 'HARDEN_APPLY_FAILED'
-    return 'HARDEN_ACTION_FORBIDDEN'
+            return False
+        require_mutation(host.run(['firewall-cmd', '--permanent', '--add-rich-rule=%s' % rule])[0])
+        return require_mutation(host.run(['firewall-cmd', '--reload'])[0])
+    raise ActionFailure('HARDEN_ACTION_FORBIDDEN', changed=False)
 
 
 def apply_ssh(host):
-    previous = host.run(['read-file', SSH_DROPIN])[1]
-    if previous == SSH_DROPIN_BODY:
-        return None
-    if host.run(['write-file', SSH_DROPIN, SSH_DROPIN_BODY])[0] != 0:
-        return 'HARDEN_APPLY_FAILED'
-    _code, text = host.run(['sshd', '-T'])
-    if 'passwordauthentication no' not in text or 'pubkeyauthentication yes' not in text:
-        restore_file(host, SSH_DROPIN, previous)
-        return 'HARDEN_SSH_KEY_ONLY_UNCONFIRMED'
+    previous = read_previous(host, SSH_DROPIN)
+    if previous == (0, SSH_DROPIN_BODY):
+        raise ActionFailure('HARDEN_SSH_KEY_ONLY_UNCONFIRMED', changed=False)
+    require_mutation(host.run(['write-file', SSH_DROPIN, SSH_DROPIN_BODY])[0])
+    code, text = host.run(['sshd', '-T'])
+    if code != 0 or 'passwordauthentication no' not in text or 'pubkeyauthentication yes' not in text:
+        restored = restore_file(host, SSH_DROPIN, previous)
+        raise ActionFailure('HARDEN_SSH_KEY_ONLY_UNCONFIRMED', changed=False if restored == 'verified' else None,
+                            rollback=restored)
     unit = 'ssh' if host.run(['systemctl', 'show', 'ssh.service', '--property=LoadState', '--value'])[1].strip() == 'loaded' else 'sshd'
     if host.run(['systemctl', 'reload', unit])[0] != 0:
-        restore_file(host, SSH_DROPIN, previous)
-        return 'HARDEN_SSH_KEY_ONLY_UNCONFIRMED'
+        restored = restore_file(host, SSH_DROPIN, previous)
+        # A failed reload leaves the running SSH configuration unverified.
+        raise ActionFailure('HARDEN_SSH_KEY_ONLY_UNCONFIRMED', rollback='unknown' if restored == 'verified' else restored)
+    return True
+
+
+def apply_sandbox(host, ports):
+    previous = read_previous(host, SANDBOX_DROPIN)
+    if previous == (0, SANDBOX_BODY):
+        return False
+    require_mutation(host.run(['write-file', SANDBOX_DROPIN, SANDBOX_BODY])[0])
+    if restart_xray(host) == 0 and xray_service_state(host) is True:
+        return True
+    rollback = restore_file(host, SANDBOX_DROPIN, previous)
+    if rollback == 'verified':
+        try:
+            code = restart_xray(host)
+            if code == 0:
+                active = xray_service_state(host)
+                listen_code, listeners = host.run(['ss', '-H', '-lnt'])
+                if active is False or (listen_code == 0 and not all(listening(listeners.splitlines(), port) for port in ports)):
+                    rollback = 'failed'
+                elif active is None or listen_code != 0:
+                    rollback = 'unknown'
+            else:
+                rollback = 'unknown' if code == 124 else 'failed'
+        except Exception:
+            rollback = 'unknown'
+    if rollback == 'verified':
+        raise ActionFailure('HARDEN_SANDBOX_ROLLED_BACK', changed=False, rollback=rollback)
+    raise ActionFailure('HARDEN_SANDBOX_ROLLBACK_FAILED' if rollback == 'failed' else 'HARDEN_SANDBOX_ROLLBACK_UNVERIFIED',
+                        rollback=rollback)
+
+
+def restart_xray(host):
+    code, _ = host.run(['systemctl', 'daemon-reload'])
+    return code if code != 0 else host.run(['systemctl', 'restart', 'xray'])[0]
+
+
+def xray_service_state(host):
+    return xray_state(*host.run(['systemctl', 'is-active', 'xray']))
+
+
+def xray_state(code, output):
+    if code == 0 and output.strip() == 'active':
+        return True
+    if code == 3 and output.strip() in ('inactive', 'failed'):
+        return False
     return None
 
 
-def apply_sandbox(host):
-    previous = host.run(['read-file', SANDBOX_DROPIN])[1]
-    if previous == SANDBOX_BODY:
-        return None
-    if host.run(['write-file', SANDBOX_DROPIN, SANDBOX_BODY])[0] != 0:
-        return 'HARDEN_APPLY_FAILED'
-    if host.run(['systemctl', 'daemon-reload'])[0] != 0 or host.run(['systemctl', 'restart', 'xray'])[0] != 0:
-        restore_file(host, SANDBOX_DROPIN, previous)
-        host.run(['systemctl', 'daemon-reload'])
-        host.run(['systemctl', 'restart', 'xray'])
-        return 'HARDEN_SANDBOX_ROLLED_BACK'
-    if host.run(['systemctl', 'is-active', 'xray'])[0] != 0:
-        restore_file(host, SANDBOX_DROPIN, previous)
-        host.run(['systemctl', 'daemon-reload'])
-        host.run(['systemctl', 'restart', 'xray'])
-        return 'HARDEN_SANDBOX_ROLLED_BACK'
-    return None
+def read_previous(host, path):
+    previous = host.run(['read-file', path])
+    if previous[0] not in (0, 1):
+        raise ActionFailure('HARDEN_APPLY_FAILED', changed=False)
+    return previous
 
 
 def restore_file(host, path, previous):
-    if previous:
-        host.run(['write-file', path, previous])
-    elif isinstance(host, FixtureHost):
-        host.state.get('files', {}).pop(path, None)
-        host.state.setdefault('calls', []).append(['restore-remove', path])
-    else:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    try:
+        if previous[0] == 0:
+            code, _ = host.run(['write-file', path, previous[1]])
+            if code != 0:
+                return 'unknown' if code == 124 else 'failed'
+        elif isinstance(host, FixtureHost):
+            host.state.get('files', {}).pop(path, None)
+            host.state.setdefault('calls', []).append(['restore-remove', path])
+        else:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+    except OSError:
+        return 'failed'
+    except Exception:
+        return 'unknown'
+    try:
+        restored = host.run(['read-file', path])
+    except Exception:
+        return 'unknown'
+    if restored[0] not in (0, 1):
+        return 'unknown'
+    return 'verified' if restored == previous else 'failed'
 
 
 def load_request():
@@ -1063,7 +1142,8 @@ def main():
     try:
         result = plan_host(host, request) if request['mode'] == 'plan' else apply_host(host, request)
     except Exception:
-        result = {'ok': False, 'code': 'HARDEN_REMOTE_FAILED', 'changed': False, 'cloudSecurityGroup': 'unchanged'}
+        result = (failure({}, 'HARDEN_APPLY_STATE_UNKNOWN', None) if request['mode'] == 'apply'
+                  else {'ok': False, 'code': 'HARDEN_REMOTE_FAILED', 'changed': False, 'cloudSecurityGroup': 'unchanged'})
     save_fixture(host)
     emit(result)
 
@@ -1077,4 +1157,4 @@ if __name__ == '__main__':
     try:
         main()
     except Exception:
-        emit({'ok': False, 'code': 'HARDEN_REMOTE_FAILED', 'changed': False, 'cloudSecurityGroup': 'unchanged'})
+        emit({'ok': False, 'code': 'HARDEN_REMOTE_FAILED', 'changed': None, 'cloudSecurityGroup': 'unchanged'})

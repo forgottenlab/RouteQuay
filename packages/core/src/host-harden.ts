@@ -14,6 +14,12 @@ const safetyCodes = new Set([
   'HARDEN_FIREWALL_UNREADABLE', 'HARDEN_SSH_KEY_ONLY_UNCONFIRMED', 'HARDEN_SANDBOX_ROLLED_BACK',
   'HARDEN_ACTION_FORBIDDEN', 'HARDEN_CIDR_UNRESTRICTED', 'SSH_TARGET_CHANGED', 'NODE_BUSY'
 ]);
+const operationFailureCodes = new Set([
+  'SSH_UNAVAILABLE', 'SSH_AUTH_FAILED', 'ROOT_OR_SUDO_REQUIRED', 'REMOTE_RESPONSE_INVALID',
+  'HARDEN_REMOTE_FAILED', 'HARDEN_APPLY_FAILED', 'HARDEN_APPLY_STATE_UNKNOWN',
+  'HARDEN_POSTCHECK_UNVERIFIED', 'HARDEN_POSTCHECK_INCOMPLETE',
+  'HARDEN_SANDBOX_ROLLBACK_FAILED', 'HARDEN_SANDBOX_ROLLBACK_UNVERIFIED'
+]);
 const allowedActions = new Set([
   'ensure-chain', 'add-established', 'add-loopback', 'add-allow', 'set-policy-drop', 'ssh-key-only', 'sandbox'
 ]);
@@ -40,7 +46,8 @@ export type HardenAction = { op: string; backend?: string; port?: number; cidr?:
 export type HardenRemote = {
   ok?: boolean;
   code?: string;
-  changed?: boolean;
+  changed?: boolean | null;
+  rollback?: 'verified' | 'failed' | 'unknown';
   mode?: string;
   backend?: string | null;
   firewall?: string;
@@ -71,9 +78,31 @@ export interface HardenTransport {
 export function hardenExitCode(code: string | undefined): number {
   if (!code) return 0;
   if (safetyCodes.has(code)) return 3;
-  if (code === 'SSH_UNAVAILABLE' || code === 'SSH_AUTH_FAILED' || code === 'ROOT_OR_SUDO_REQUIRED'
-      || code === 'REMOTE_RESPONSE_INVALID' || code === 'HARDEN_REMOTE_FAILED') return 4;
+  if (operationFailureCodes.has(code)) return 4;
   return 2;
+}
+
+function safeHardenCode(value: unknown, fallback: string): string {
+  return typeof value === 'string' && (safetyCodes.has(value) || operationFailureCodes.has(value)
+    || ['HARDEN_CIDR_REQUIRED', 'HARDEN_CIDR_INVALID', 'HARDEN_MODE_INVALID'].includes(value)) ? value : fallback;
+}
+
+export class HardenApplyError extends AdoptionError {
+  readonly status: 'failed' | 'failed-restored' | 'partial' | 'rollback-failed' | 'unknown';
+  readonly changed: boolean | null;
+  readonly blockers: string[];
+  readonly rollback: HardenRemote['rollback'];
+  constructor(code: string, changed: boolean | null, blockers: string[] = [], rollback?: HardenRemote['rollback']) {
+    super(code, hardenExitCode(code));
+    this.changed = changed;
+    this.blockers = blockers;
+    this.rollback = rollback;
+    if (rollback === 'failed') this.status = 'rollback-failed';
+    else if (rollback === 'unknown' || changed === null || code === 'HARDEN_APPLY_STATE_UNKNOWN'
+      || code === 'HARDEN_POSTCHECK_UNVERIFIED') this.status = 'unknown';
+    else if (changed) this.status = 'partial';
+    else this.status = rollback === 'verified' ? 'failed-restored' : 'failed';
+  }
 }
 
 export function canonicalCidr(value: string): string {
@@ -149,17 +178,19 @@ export function createHardenTransport(files: SshClientFiles = {}): HardenTranspo
     invoke(target, request) {
       const encoded = Buffer.from(JSON.stringify(request), 'utf8').toString('base64');
       if (!/^[A-Za-z0-9+/=]+$/.test(encoded)) throw new AdoptionError('HARDEN_REQUEST_INVALID');
-      const remote = `if [ "$(id -u)" = 0 ]; then env ROUTEQUAY_HARDEN_REQUEST_B64='${encoded}' python3 -B -; elif command -v sudo >/dev/null && sudo -n true 2>/dev/null; then sudo -n env SSH_CONNECTION="$SSH_CONNECTION" ROUTEQUAY_HARDEN_REQUEST_B64='${encoded}' python3 -B -; else echo '{"ok":false,"code":"ROOT_OR_SUDO_REQUIRED"}'; fi`;
+      const remote = `if [ "$(id -u)" = 0 ]; then env ROUTEQUAY_HARDEN_REQUEST_B64='${encoded}' python3 -B -; elif command -v sudo >/dev/null && sudo -n true 2>/dev/null; then sudo -n env SSH_CONNECTION="$SSH_CONNECTION" ROUTEQUAY_HARDEN_REQUEST_B64='${encoded}' python3 -B -; else echo '{"ok":false,"code":"ROOT_OR_SUDO_REQUIRED","changed":false}'; fi`;
       const result = spawnSync('ssh', [...prepareSshConnect(target, files), remote], {
         input: hardenRemoteScript(), encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 4 * 1024 * 1024
       });
-      if (!(result.stdout ?? '').trim()) {
+      if (result.status !== 0 || !(result.stdout ?? '').trim()) {
         throw new AdoptionError(/Permission denied/i.test(result.stderr ?? '') ? 'SSH_AUTH_FAILED' : 'SSH_UNAVAILABLE', 4);
       }
       let body: unknown;
       try { body = JSON.parse(result.stdout); }
       catch { throw new AdoptionError('REMOTE_RESPONSE_INVALID', 4); }
-      if (!body || typeof body !== 'object') throw new AdoptionError('REMOTE_RESPONSE_INVALID', 4);
+      if (!body || typeof body !== 'object' || typeof (body as HardenRemote).ok !== 'boolean') {
+        throw new AdoptionError('REMOTE_RESPONSE_INVALID', 4);
+      }
       return body as HardenRemote;
     }
   };
@@ -196,13 +227,41 @@ export async function runHarden(options: HardenCommand, root = '.', transport: H
     if (again.blockers.length) throw new AdoptionError(again.blockers[0]!, hardenExitCode(again.blockers[0]));
     if (again.remote.firewallHash !== planned.remote.firewallHash) throw new AdoptionError('HARDEN_BASELINE_CHANGED', 3);
     assertAddOnly(again.remote.actions);
-    const applied = transport.invoke(target, {
-      mode: 'apply', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports,
-      expectedFirewallHash: again.remote.firewallHash, expectedPreflightHash: again.remote.preflightFirewallHash ?? null
-    });
-    if (!applied.ok) throw new AdoptionError(applied.code || 'HARDEN_APPLY_FAILED', hardenExitCode(applied.code));
-    assertAddOnly(applied.actions);
-    const changed = applied.changed === true;
+    let applied: HardenRemote;
+    try {
+      applied = transport.invoke(target, {
+        mode: 'apply', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports,
+        expectedFirewallHash: again.remote.firewallHash, expectedPreflightHash: again.remote.preflightFirewallHash ?? null
+      });
+    } catch (error) {
+      throw new HardenApplyError(safeHardenCode(error instanceof AdoptionError ? error.code : undefined,
+        'HARDEN_APPLY_STATE_UNKNOWN'), null);
+    }
+    const changed = typeof applied.changed === 'boolean' ? applied.changed : null;
+    const blockers = readBlockers(applied);
+    if (applied.ok === false) {
+      const rollback = applied.rollback === 'verified' || applied.rollback === 'failed' || applied.rollback === 'unknown'
+        ? applied.rollback : undefined;
+      throw new HardenApplyError(safeHardenCode(applied.code, 'HARDEN_APPLY_FAILED'), changed, blockers, rollback);
+    }
+    if (applied.ok !== true || changed === null || applied.mode !== 'apply'
+      || !Array.isArray(applied.blockers) || !Array.isArray(applied.actions)) {
+      throw new HardenApplyError('HARDEN_APPLY_STATE_UNKNOWN', null);
+    }
+    if (blockers.length || applied.actions.length || applied.code) {
+      throw new HardenApplyError(blockers[0] ?? safeHardenCode(applied.code, 'HARDEN_POSTCHECK_INCOMPLETE'), changed, blockers);
+    }
+    let final: Probe;
+    try {
+      final = transport.probe(target);
+    } catch {
+      throw new HardenApplyError('HARDEN_POSTCHECK_UNVERIFIED', changed);
+    }
+    if (final.layout !== 'single-file' || !final.config) {
+      throw new HardenApplyError('HARDEN_POSTCHECK_UNVERIFIED', changed);
+    }
+    const finalBlockers = localBlockers(state, final, managedXrayPorts(final.config));
+    if (finalBlockers.length) throw new HardenApplyError(finalBlockers[0]!, changed, finalBlockers);
     return viewOf(options.nodeId, changed ? 'hardened' : 'unchanged', changed, applied, []);
   });
 }
@@ -210,9 +269,16 @@ export async function runHarden(options: HardenCommand, root = '.', transport: H
 function inspectPlan(options: HardenCommand, target: SshTarget, probe: Probe, state: SavedState, ports: number[],
   transport: HardenTransport): { view: AdoptionResult; remote: HardenRemote; blockers: string[] } {
   const remote = transport.invoke(target, { mode: 'plan', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports });
-  if (remote.ok === false) throw new AdoptionError(remote.code || 'HARDEN_REMOTE_FAILED', hardenExitCode(remote.code));
-  const blockers = unique([...localBlockers(state, probe, ports), ...(Array.isArray(remote.blockers) ? remote.blockers : [])]);
+  if (remote.ok === false) {
+    const code = safeHardenCode(remote.code, 'HARDEN_REMOTE_FAILED');
+    throw new AdoptionError(code, hardenExitCode(code));
+  }
+  const blockers = unique([...localBlockers(state, probe, ports), ...readBlockers(remote)]);
   return { remote, blockers, view: viewOf(options.nodeId, 'planned', false, remote, blockers) };
+}
+
+function readBlockers(remote: HardenRemote): string[] {
+  return Array.isArray(remote.blockers) ? unique(remote.blockers.map(code => safeHardenCode(code, 'HARDEN_REMOTE_FAILED'))) : [];
 }
 
 function localBlockers(state: SavedState, probe: Probe, ports: number[]): string[] {

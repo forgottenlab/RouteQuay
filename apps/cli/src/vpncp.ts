@@ -7,7 +7,7 @@ import { InstallLayoutError, resolveStateRoot } from '../../../packages/core/src
 import { applyOperatorSshAlias, initOperatorConfig, operatorConfigPath, operatorSshFiles, readOperatorConfig } from '../../../packages/core/src/operator-config.ts';
 import { isExportFormat } from '../../../packages/exporters/src/client-connection.ts';
 import { createInstallTransport, runSetup, type SetupOptions } from '../../../packages/core/src/xray-install.ts';
-import { canonicalCidr, mergeCidrs, runHarden, type HardenCommand } from '../../../packages/core/src/host-harden.ts';
+import { canonicalCidr, HardenApplyError, mergeCidrs, runHarden, type HardenCommand } from '../../../packages/core/src/host-harden.ts';
 import { operatorAllowCidrs } from '../../../packages/core/src/operator-config.ts';
 import { createInterface } from 'node:readline/promises';
 
@@ -360,6 +360,16 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
     return result.code ? (['unknown', 'failed-restored', 'rollback-failed', 'installed-local-state-incomplete',
       'adopted-local-handoff-failed', 'client-added-local-handoff-failed', 'completed-cleanup-failed', 'cleanup-failed'].includes(result.status) ? 4 : 2) : 0;
   } catch (error) {
+    if (error instanceof HardenApplyError) {
+      const { status, changed, code, blockers, rollback } = error;
+      const body = { schemaVersion: 'vpncp-result-v1', operation: 'harden', status, changed, code,
+        checkedAt: new Date().toISOString(), blockers, ...(rollback ? { rollback } : {}) };
+      const lines = [`加固未完成 ${code} · 状态 ${status} · 变更 ${changed === null ? '未知' : changed ? '有' : '无'}`];
+      if (blockers.length) lines.push(`阻塞 ${blockers.join(', ')}`);
+      if (rollback) lines.push(`回滚 ${rollback}`);
+      console.log(args.includes('--json') ? JSON.stringify(body) : lines.join('\n'));
+      return error.exitCode;
+    }
     const failure = error instanceof InstallLayoutError ? new AdoptionError(error.code, 2)
       : error instanceof AdoptionError ? error : new AdoptionError('LOCAL_OR_REMOTE_OPERATION_FAILED', 4);
     if (!args.includes('--json') && failure.code === 'OPERATOR_CONFIG_EXISTS' && failure.details?.reason) {
