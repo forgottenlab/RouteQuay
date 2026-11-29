@@ -411,11 +411,18 @@ def rule_present(facts, port, cidr, backend):
     return False
 
 
+def ssh_password_disabled(sshd):
+    # OpenSSH 8.7+ dumps the canonical keyword, omitting its legacy alias.
+    keyboard_values = [sshd[key] for key in ('kbdinteractiveauthentication', 'challengeresponseauthentication')
+                       if key in sshd]
+    return sshd.get('passwordauthentication') == 'no' and bool(keyboard_values) and all(
+        value == 'no' for value in keyboard_values)
+
+
 def ssh_key_state(facts):
     sshd = facts.get('sshd') or {}
     pubkey_off = sshd.get('pubkeyauthentication') == 'no'
-    password_on = sshd.get('passwordauthentication') != 'no' or sshd.get('kbdinteractiveauthentication') != 'no' \
-        or sshd.get('challengeresponseauthentication') != 'no'
+    password_on = not ssh_password_disabled(sshd)
     if pubkey_off or (password_on and (facts.get('currentAuth') != 'publickey' or not facts.get('authorizedKeys'))):
         return 'blocked'
     if password_on or pubkey_off:
@@ -758,6 +765,15 @@ def read_allowed(path):
         return 126, ''
 
 
+def parse_sshd_config(output):
+    options = {}
+    for line in output.splitlines():
+        key, separator, value = line.partition(' ')
+        if separator:
+            options[key.lower()] = value.strip().lower()
+    return options
+
+
 def collect_facts(host):
     nft_code, nft_out = host.run(['nft', '-s', '-j', 'list', 'ruleset'])
     nft_present = nft_code != 127
@@ -781,12 +797,7 @@ def collect_facts(host):
     ports = host.run(['firewall-cmd', '--list-ports'])[1].split() if firewalld_present else []
     rich_lines = host.run(['firewall-cmd', '--list-rich-rules'])[1].splitlines() if firewalld_present else []
     sshd_code, sshd_out = host.run(['sshd', '-T'])
-    sshd = {}
-    if sshd_code == 0:
-        for line in sshd_out.splitlines():
-            key, separator, value = line.partition(' ')
-            if separator:
-                sshd[key.lower()] = value.strip().lower()
+    sshd = parse_sshd_config(sshd_out) if sshd_code == 0 else {}
     listener_code, listener_out = host.run(['ss', '-H', '-lnt'])
     active_code, active_out = host.run(['systemctl', 'is-active', 'xray'])
     source, observed = parse_ssh_connection(host.ssh_connection())
@@ -1012,7 +1023,8 @@ def apply_ssh(host):
         raise ActionFailure('HARDEN_SSH_KEY_ONLY_UNCONFIRMED', changed=False)
     require_mutation(host.run(['write-file', SSH_DROPIN, SSH_DROPIN_BODY])[0])
     code, text = host.run(['sshd', '-T'])
-    if code != 0 or 'passwordauthentication no' not in text or 'pubkeyauthentication yes' not in text:
+    sshd = parse_sshd_config(text) if code == 0 else {}
+    if not ssh_password_disabled(sshd) or sshd.get('pubkeyauthentication') != 'yes':
         restored = restore_file(host, SSH_DROPIN, previous)
         raise ActionFailure('HARDEN_SSH_KEY_ONLY_UNCONFIRMED', changed=False if restored == 'verified' else None,
                             rollback=restored)

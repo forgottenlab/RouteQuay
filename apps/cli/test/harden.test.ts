@@ -393,6 +393,40 @@ test('apply retains post-check blockers and refuses success after Xray becomes i
   assert.equal(result.changed, true);
 });
 
+test('apply accepts the canonical OpenSSH keyboard-interactive setting in its post-check', () => {
+  const result = python(fixtureDriver + `
+class ModernSshHost(mod.FixtureHost):
+    def _sshd_text(self):
+        return '\\n'.join(line for line in super()._sshd_text().splitlines()
+                         if not line.startswith("challengeresponseauthentication "))
+
+host = ModernSshHost(fresh())
+request = {"mode": "apply", "cidrs": ["203.0.113.10/24"], "sshPort": 22, "xrayPorts": [9443]}
+plan = mod.plan_host(host, request)
+request["expectedFirewallHash"] = plan["firewallHash"]
+result = mod.apply_host(host, request)
+base = {"passwordauthentication": "no", "pubkeyauthentication": "yes"}
+def state(**interactive):
+    return mod.ssh_key_state({"sshd": {**base, **interactive}, "currentAuth": "unknown"})
+print(json.dumps({
+    "result": result,
+    "plannedSsh": any(action["op"] == "ssh-key-only" for action in plan["actions"]),
+    "legacy": state(challengeresponseauthentication="no"),
+    "missing": state(),
+    "conflicting": state(kbdinteractiveauthentication="no", challengeresponseauthentication="yes")
+}))
+`, {});
+  const applied = result.result as HardenRemote;
+  assert.equal(result.plannedSsh, true);
+  assert.equal(applied.ok, true, applied.code);
+  assert.equal(applied.changed, true);
+  assert.equal(applied.sshKeyOnly, 'unchanged');
+  assert.deepEqual(applied.actions, []);
+  assert.equal(result.legacy, 'unchanged');
+  assert.equal(result.missing, 'blocked');
+  assert.equal(result.conflicting, 'blocked');
+});
+
 test('apply does not claim sandbox rollback when the old drop-in cannot be restored', () => {
   const result = python(integrityDriver, { scenario: 'rollback-write-failure' });
   assert.equal(result.ok, false);
