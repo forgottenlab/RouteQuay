@@ -175,6 +175,8 @@ A non-interactive or `--json` run changes the host only with `--apply`. `--plan`
 
 An installed copy stores operator config under `%USERPROFILE%\.routequay\`. A checkout stores node state under `local/private`.
 
+An apply is verified when it exits with code 0 and reports `hardened` or `unchanged`. After a failure, review the reported blockers and change state before retrying. A verified rollback can leave earlier firewall additions in place. [Testing notes](docs/TESTING.zh-CN.md)
+
 ## 🧪 Testing
 
 Local checks in this independent snapshot:

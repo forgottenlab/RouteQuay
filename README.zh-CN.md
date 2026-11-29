@@ -175,6 +175,8 @@ Mihomo 的 TLS/REALITY 文档写明不考虑与 xray-core v26.7.11 及更新版�
 
 已安装副本的操作员配置在 `%USERPROFILE%\.routequay\`。检出目录的节点状态在 `local/private`。
 
+应用退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示验证通过。失败后，先核对报告的阻塞和变更状态，再决定是否重试。即使回滚已验证，先前追加的防火墙规则仍可能保留。 [测试说明](docs/TESTING.zh-CN.md)
+
 ## 🧪 测试
 
 本独立候选目录提供的测试命令包括：
