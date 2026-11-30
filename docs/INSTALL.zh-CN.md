@@ -1,6 +1,6 @@
 # Windows 安装
 
-[English](INSTALL.md) | [简体中文 README](../README.zh-CN.md)
+[English](INSTALL.md) | [简体中文 README](../README.zh-CN.md) | [使用后自检](CHECKLIST.zh-CN.md)
 
 尚未发布 GitHub Release。可以从当前仓库安装一份供当前用户使用的精简运行包。安装器不会安装 Node.js，不会修改系统级 PATH，也不会删除私有节点状态。
 
@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -
 
 没有安装标记的检出目录使用仓库根作为数据根，节点状态在仓库的 `local\private`。两处数据根各自保留，没有自动迁移。在检出目录里创建的节点状态，已安装的 `routequay` 看不到。要使用那些状态，在安装数据根里安装或接管该节点，或让 `--data-dir` 指向检出目录。`--data-dir` 是包含 `local\private` 的数据根，不是 `local\private` 本身。没有安装标记时，`config.json` 里的 `dataDir` 不会把检出目录的数据根改到用户主目录。
 
-`config.json` 里的 `nodes` 只记录 SSH 别名等操作员配置，不能代替 `local\private\cli-nodes\<node>\` 下的节点状态。更新之后，`%USERPROFILE%\.routequay\` 里可能仍然只有 `config.json`，没有节点状态。这时 `routequay pull <node>` 在 SSH 之前失败，代码是 `SETUP_REQUIRED`（退出码 2）。这是预期结果。
+`config.json` 里的 `nodes` 只记录 SSH 别名等操作员配置，不能代替 `local\private\cli-nodes\<node>\` 下的节点状态。更新之后，`%USERPROFILE%\.routequay\` 里可能仍然只有 `config.json`，没有节点状态。这时 `routequay pull <node>` 在 SSH 之前失败，代码是 `SETUP_REQUIRED`（退出码 2）。这是预期结果。同一情况下 `status` 仍会尝试 SSH，连不上时可以是 `SSH_UNAVAILABLE`（退出码 4）。这是两条命令的预期差别。标准输出为空且标准错误出现 `Permission denied` 时，代码是 `SSH_AUTH_FAILED`（退出码仍是 4）。当前出口没有被操作员自己的云安全组放行时，常见结果是 `SSH_UNAVAILABLE`。
 
 `routequay pull`，以及成功的首次安装或本地状态有变化的接管，会把五种现行文件写到该数据根下的 `local\private\cli-nodes\<node>\`：`<ref>.vless.txt`、`<ref>.vless.png`、`<ref>.mihomo-provider.yaml`、`<ref>.mihomo-profile.yaml`、`<ref>.sing-box.json`。多于一个客户端时加上 `--client <ref>`。`--out` 必须是已经存在的目录。默认的人类可读输出和 `--json` 只打印目录与路径，不打印 URI、UUID、密钥或 shortId。多个客户端时自动带回不会猜测客户端，并返回 `CLIENT_SELECTION_REQUIRED`。本地状态没有变化的接管不重写这些文件。这些文件留在操作员自己的机器上，不写到服务器，也没有订阅地址。
 
@@ -40,7 +40,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -
 
 `routequay init-config` 在文件不存在时，把 `examples/operator-config.example.json` 复制到 `%USERPROFILE%\.routequay\config.json`，并且只打印路径。`init` 是同一命令。已有文件不会被覆盖：命令以退出码 2 结束，标准输出仍然只有该路径。加上 `--json` 时，失败对象的 `code` 是 `OPERATOR_CONFIG_EXISTS`，并带上同一路径，不打印文件内容。数据目录和文件只允许当前用户访问。
 
-模板没有口令字段。`allowCidrs` 是空列表。主机加固不会把这个空列表当成网络，也不会自己编一个网段。文档里的 `203.0.113.0/24` 是保留地址，不是操作员的广域网。`sshAlias` 选择 OpenSSH 主机别名。命令没有 `--ssh` 时使用该别名。`host`、`user`、`port`、`knownHostsPath` 和 `authMethod` 仍只作校验和记录，不会变成另一条连接。主机、用户和端口仍来自 `ssh -G`，再由命令行固定。`BatchMode=yes`、`StrictHostKeyChecking=yes`、`ForwardAgent=no` 和 `ClearAllForwardings=yes` 写在命令行上，SSH 配置文件不能把它们改松。`vpn.example.invalid` 和 `example-user` 只是占位符。
+模板没有口令字段。`allowCidrs` 与 `ssh`、`dataDir`、`nodes` 同级，形状是 `"allowCidrs": []`。有网段时，每一项是带前缀的 CIDR 字符串，不是对象，也不是裸 IP，并且不能写进 `ssh`。一份列表最多 16 条。节点对象里若另有同名数组，会与根级列表合并；合并后超过 16 条时，代码是 `HARDEN_CIDR_INVALID`。即使运行的是检出目录里的 `.\routequay.cmd`，这个字段仍从正式操作员配置读取。未设置 `ROUTEQUAY_CONFIG` 时，Windows 上是 `%USERPROFILE%\.routequay\config.json`。它不在检出目录的 `local\private`。
+
+这些网段是主机防火墙要放行的来源网络，也就是操作员当前的 SSH 或客户端出口。VPS 的目的地址不写进 `allowCidrs`。两台服务器共用同一个出口时，写这一份根级列表。经过 NAT 或 TUN 之后，服务器看到的是公网出口，不是局域网地址，除非服务器确实看到的就是那个地址。空列表在加固时是 `HARDEN_CIDR_REQUIRED`，命令不会自己编一个网段。`0.0.0.0/0` 和 `::/0` 会被拒绝。写在配置文件里时，不受限网段、无效占位，以及少逗号等 JSON 语法错误，都会让 `status` 和 `harden --plan` 返回 `OPERATOR_CONFIG_INVALID`（退出码 2），并且不会尝试 SSH。命令行 `--cidr` 传入 `0.0.0.0/0` 或 `::/0` 时，代码是 `HARDEN_CIDR_UNRESTRICTED`。文档里的 `203.0.113.0/24` 是保留地址，不是操作员的广域网。云安全组是另一层过滤，由操作员自己维护，习惯上只追加。CLI 不创建、不覆盖、不删除安全组规则。
+
+`sshAlias` 选择 OpenSSH 主机别名。命令没有 `--ssh` 时使用该别名。`host`、`user`、`port`、`knownHostsPath` 和 `authMethod` 仍只作校验和记录，不会变成另一条连接。主机、用户和端口仍来自 `ssh -G`，再由命令行固定。`BatchMode=yes`、`StrictHostKeyChecking=yes`、`ForwardAgent=no` 和 `ClearAllForwardings=yes` 写在命令行上，SSH 配置文件不能把它们改松。`vpn.example.invalid` 和 `example-user` 只是占位符。省略 `ssh`，或写成 `"ssh": {}`，都表示默认 OpenSSH。已经有可用别名时，不要补占位的 `ssh.configPath` 或 `identityFile`。模板里的 `example-node` 不是已接管的真实节点。已接管节点的 SSH 别名来自检出目录或官方数据根里的节点状态。省略 `identityFile` 时，OpenSSH 默认密钥或 ssh-agent 可以完成实机 `status`。
 
 `ssh.configPath` 是要传给 OpenSSH 的配置文件路径。写了这一项时，`ssh -G` 和随后的实际连接都会带上 `ssh -F` 指向该文件。OpenSSH 因此使用这个文件，并且不再读取系统级 `ssh_config`。删掉 `configPath` 则不传 `-F`，仍由 OpenSSH 查找默认配置。`identityFile` 只保存私钥路径，不保存私钥内容。写了这一项时，实际连接追加 `ssh -i` 和 `IdentitiesOnly=yes`，用来设置 IdentityFile，并且不使用 ssh-agent 里的其他密钥。`ssh -G` 不带 `-i`，也不会读取私钥内容。删掉 `identityFile` 则不传 `-i`，密钥仍由 SSH 配置或 ssh-agent 提供。
 
@@ -62,6 +66,20 @@ routequay pull example-node
 ```
 
 `harden --plan` 不修改远端主机。安装器不会执行它。`example-node` 是操作员自己的 SSH 主机别名。用户数据根里还没有该节点的本地状态时，`pull` 在 SSH 之前返回 `SETUP_REQUIRED`。`vpncp` 是同一程序的兼容命令。不会安装 `rq`。未使用安装器时，仍可在仓库目录运行 `.\routequay.cmd` 或 `.\vpncp.cmd`。
+
+`harden --apply` 退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示这次应用已经核对通过。返回 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING` 时，先用 `status`、`harden --plan`、SSH 和下面的出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。2026-11-30 在一台 Debian 测试节点上的一次应用就是这个结果；Ubuntu 的 `--apply` 尚未执行。`setup` 不修改防火墙或 SSH。
+
+SSH 中断可以让安装收据停留在 `unknown`，随后 `setup` 返回 `TRANSACTION_RECOVERY_REQUIRED`（退出码 3）。保留本地安装 journal 和远端备份收据。追加客户端时若远端回滚没有完成，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。期望配置已经在服务器上时，journal 要留下来，下次 `--apply` 才能走 `finish-client`。
+
+## 使用后自检
+
+普通 `ping` 不能当作出口是否可用的结论。在客户端里选中该节点，使用客户端自己的延迟或真实连接测试；或者在客户端已经监听的本地 SOCKS 或 HTTP/mixed 端口上，向 `https://www.gstatic.com/generate_204` 发 HEAD 请求。Windows 自带 curl 使用 schannel，请加上 `--ssl-no-revoke`，否则可用的隧道仍可能报 `CRYPT_E_REVOCATION_OFFLINE`（0x80092013）。完整步骤、`allowCidrs` 写法和 `harden` 的 `partial` 结果见[使用后自检](CHECKLIST.zh-CN.md)。
+
+```bash
+curl -I --ssl-no-revoke --max-time 10 -x http://127.0.0.1:端口 https://www.gstatic.com/generate_204
+```
+
+SOCKS 使用 `socks5h://127.0.0.1:端口`。这里的端口是客户端已经在监听的端口。加上 `--ssl-no-revoke` 后，成功是目标返回的 `HTTP/1.1 204 No Content`，有时是 `200`。
 
 ## 更新与卸载
 

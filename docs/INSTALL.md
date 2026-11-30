@@ -1,6 +1,6 @@
 # Windows install
 
-[简体中文](INSTALL.zh-CN.md) | [English README](../README.md)
+[简体中文](INSTALL.zh-CN.md) | [English README](../README.md) | [Self-check](CHECKLIST.md)
 
 GitHub Releases are not published yet. This checkout can install a slim runtime for the current user. The installer does not install Node.js, does not change the machine PATH, and does not delete private node state.
 
@@ -28,7 +28,7 @@ A program directory that contains the install marker `routequay-install.json` is
 
 An unmarked checkout uses the repository root as its data root, so node state stays in the repository's `local\private`. The two roots stay separate. Nothing is migrated from one to the other. Node state created in the checkout is not visible to the installed `routequay`. To use that state, install or adopt the node in the install data root, or point `--data-dir` at the checkout. `--data-dir` is the data root that contains `local\private`, not the `local\private` directory itself. On an unmarked checkout, `dataDir` in `config.json` does not move the data root to the user profile.
 
-The `nodes` list in `config.json` records operator settings such as the SSH alias. It does not replace node state under `local\private\cli-nodes\<node>\`. After an update, `%USERPROFILE%\.routequay\` may still contain only `config.json` and no node state. `routequay pull <node>` then fails with `SETUP_REQUIRED` (exit 2) before SSH. That result is expected.
+The `nodes` list in `config.json` records operator settings such as the SSH alias. It does not replace node state under `local\private\cli-nodes\<node>\`. After an update, `%USERPROFILE%\.routequay\` may still contain only `config.json` and no node state. `routequay pull <node>` then fails with `SETUP_REQUIRED` (exit 2) before SSH. That result is expected. In the same situation `status` still attempts SSH and may return `SSH_UNAVAILABLE` (exit 4). Those are the two commands' expected results. Empty stdout with `Permission denied` on stderr is `SSH_AUTH_FAILED` (exit 4 as well). When the operator's cloud security group does not allow the current egress, the common result is `SSH_UNAVAILABLE`.
 
 `routequay pull`, a successful first install, and an adoption whose local state changed write five canonical files to `local\private\cli-nodes\<node>\` under that data root: `<ref>.vless.txt`, `<ref>.vless.png`, `<ref>.mihomo-provider.yaml`, `<ref>.mihomo-profile.yaml`, and `<ref>.sing-box.json`. When more than one client exists, pass `--client <ref>`. `--out` must be an already-existing directory. Default human output and `--json` print the directory and paths only. They do not print the URI, UUID, keys, or shortId. Automatic bring-back does not choose among several clients and returns `CLIENT_SELECTION_REQUIRED`. An unchanged adoption does not rewrite these files. The files stay on the operator machine. Nothing is written to the server for this, and there is no subscription URL.
 
@@ -40,7 +40,11 @@ If dependency installation fails, the command prints one JSON object. `code` is 
 
 `routequay init-config` copies `examples/operator-config.example.json` to `%USERPROFILE%\.routequay\config.json` when that file is missing, and prints that path only. `init` is the same command. An existing file is left unchanged: the command exits 2 and still prints only that path. With `--json`, the failure object uses code `OPERATOR_CONFIG_EXISTS` and includes that same path; it does not print the file. The data directory and file are private to the current user.
 
-The template has no password field. `allowCidrs` is an empty list. A host-hardening apply does not treat that empty list as a network, and it does not invent one. `203.0.113.0/24` in the docs is a documentation range, not an operator WAN. `sshAlias` selects an OpenSSH host alias. A command that omits `--ssh` uses that alias. `host`, `user`, `port`, `knownHostsPath`, and `authMethod` are still validated and recorded only. They do not open a second connection. Host, user, and port still come from `ssh -G` and are then pinned on the command line. `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`, and `ClearAllForwardings=yes` stay on the command line, so the SSH config file cannot relax them. `vpn.example.invalid` and `example-user` are placeholders.
+The template has no password field. `allowCidrs` is a sibling of `ssh`, `dataDir`, and `nodes`. The shape is `"allowCidrs": []`. Each entry is a CIDR string with a prefix. It is not an object, not a bare IP, and not a field inside `ssh`. One list holds at most 16 entries. A same-named array on a node is merged with the root list. More than 16 entries after the merge is `HARDEN_CIDR_INVALID`. The checkout `.\routequay.cmd` still reads this field from the official operator config. When `ROUTEQUAY_CONFIG` is unset, that file is `%USERPROFILE%\.routequay\config.json` on Windows. It is not under the checkout `local\private`.
+
+The entries are source networks the host firewall should allow: the operator's current SSH or client egress. The VPS address does not go in `allowCidrs`. Two servers that share one egress use that one root list. After NAT or TUN, the server sees the public egress, unless a LAN address is truly what reaches the server. An empty list is `HARDEN_CIDR_REQUIRED` during harden, and the command does not invent a network. `0.0.0.0/0` and `::/0` are rejected. In the config file, an unrestricted CIDR, an invalid placeholder, or a JSON syntax error such as a missing comma makes both `status` and `harden --plan` return `OPERATOR_CONFIG_INVALID` (exit 2), with no SSH attempt. `--cidr 0.0.0.0/0` or `--cidr ::/0` on the command line is `HARDEN_CIDR_UNRESTRICTED`. `203.0.113.0/24` in the docs is a documentation range, not an operator WAN. A cloud security group is a separate filter. The operator maintains it, and adding an entry is the safe habit. The CLI does not create, replace, or delete security-group rules.
+
+`sshAlias` selects an OpenSSH host alias. A command that omits `--ssh` uses that alias. `host`, `user`, `port`, `knownHostsPath`, and `authMethod` are still validated and recorded only. They do not open a second connection. Host, user, and port still come from `ssh -G` and are then pinned on the command line. `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`, and `ClearAllForwardings=yes` stay on the command line, so the SSH config file cannot relax them. `vpn.example.invalid` and `example-user` are placeholders. Omitting `ssh`, or writing `"ssh": {}`, selects default OpenSSH. Leave placeholder `ssh.configPath` and `identityFile` unset when an alias already works. `example-node` in the template is not an adopted node. An adopted node's SSH alias comes from node state in the checkout or in the official data root. With `identityFile` omitted, OpenSSH's default key or ssh-agent can complete a live `status`.
 
 `ssh.configPath` is the SSH config file passed to OpenSSH. When it is set, both `ssh -G` and the later connection receive `ssh -F` pointed at that file. OpenSSH then uses that file and does not read the system `ssh_config`. Omit `configPath` to leave `-F` unset and keep OpenSSH's default lookup. `identityFile` stores a private-key path, not the key itself. When it is set, the connection adds `ssh -i` and `IdentitiesOnly=yes`, which sets IdentityFile and does not use other keys from ssh-agent. `ssh -G` does not receive `-i` and does not read the key. Omit `identityFile` to leave `-i` unset; OpenSSH then uses the key from the SSH config or from ssh-agent.
 
@@ -62,6 +66,20 @@ routequay pull example-node
 ```
 
 `harden --plan` does not change the remote host. The installer does not run it. `example-node` is an SSH host alias configured by the operator. When the user data root has no local state for that node, `pull` returns `SETUP_REQUIRED` before SSH. `vpncp` is the compatibility command for the same program. `rq` is not installed. Running `.\routequay.cmd` or `.\vpncp.cmd` from a checkout still works when the installer has not been used.
+
+`harden --apply` is verified when the exit code is 0 and the status is `hardened` or `unchanged`. After `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`, re-check with `status`, `harden --plan`, SSH, and the outbound check below. Do not immediately run `--apply` again, and do not hand-edit the host firewall. One apply on a Debian test node on 2026-11-30 returned that result. Ubuntu `--apply` has not been run. `setup` does not change the firewall or SSH.
+
+An interrupted SSH session can leave an install receipt `unknown`. `setup` then returns `TRANSACTION_RECOVERY_REQUIRED` (exit 3). Keep the local install journal and the remote backup receipt. A remote rollback that does not finish while adding a client is `CLIENT_CHANGE_ROLLBACK_FAILED`. When the intended config is already on the server, a later `--apply` only finishes local files. The plan action is `finish-client`, and it does not append another UUID. Do not delete the client-change journal by hand. It has to stay when the intended config is already on the server, so the next `--apply` can take the `finish-client` path.
+
+## Post-use self-check
+
+Ordinary `ping` is not a verdict for the egress. Select the node in the client and use that client's own latency or real-connection test, or send a HEAD request to `https://www.gstatic.com/generate_204` through the local SOCKS or HTTP/mixed port the client is already listening on. Windows curl uses schannel; add `--ssl-no-revoke`, or a working tunnel can still report `CRYPT_E_REVOCATION_OFFLINE` (0x80092013). The full procedure, `allowCidrs` placement, and the `harden` `partial` result are in the [self-check](CHECKLIST.md).
+
+```bash
+curl -I --ssl-no-revoke --max-time 10 -x http://127.0.0.1:端口 https://www.gstatic.com/generate_204
+```
+
+For SOCKS, use `socks5h://127.0.0.1:端口`. Replace `端口` with the port the client is already listening on. With `--ssl-no-revoke`, success is `HTTP/1.1 204 No Content` from the target, sometimes `200`.
 
 ## Update and uninstall
 

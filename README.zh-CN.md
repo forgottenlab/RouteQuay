@@ -27,12 +27,12 @@ RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，�
 | 导出本地 VLESS 二维码 PNG（`vless-qr`） | 离线单元测试已覆盖；2026-11-21 在两台已记录节点上，v2rayN 图形界面导入官方 PNG 成功。2026-11-23：Shadowrocket 导入了与 v2rayN 粘贴相同的剪贴板 `vless://` URI，并扫码导入离线 VLESS 二维码。只记录导入，没有流量或出口结果 |
 | 导出 Mihomo YAML（`mihomo-provider` 或 `mihomo-profile`） | 2026-11-21：Ubuntu 24.04 与 Debian 13、Xray 26.11.9 上，Mihomo 1.19.33 需要未加引号的 `support-x25519mlkem768: true`。2026-11-23：FlClash 0.9.4 以文件导入直接导入官方 `mihomo-profile`，两台验收节点的延迟测试成功。请导入官方导出，不要使用编辑过的测试副本。不覆盖全部版本组合 |
 | 导出本地 sing-box JSON（`sing-box`） | 2026-11-23：官方导出 JSON 通过 sing-box 1.14.4 的 `sing-box check -c`。对 Xray 26.11.9 的 REALITY 握手失败（`reality verification failed`）。官方 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上 Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。不要削弱服务器 REALITY、修改 `minClientVer` 或添加非官方字段 |
-| 为一个人或一台设备追加客户端（`add-client`） | 本地测试会在已接管的入站上追加一个客户端 UUID，保留已有客户端和共用的 REALITY 参数，并为这个客户端写下五种文件。不修改 `minClientVer`。终端只打印路径。这次改动没有在真实 SSH 主机上执行 |
+| 为一个人或一台设备追加客户端（`add-client`） | 本地测试会在已接管的入站上追加一个客户端 UUID，保留已有客户端和共用的 REALITY 参数，并为这个客户端写下五种文件。不修改 `minClientVer`。终端只打印路径。2026-11-28（Asia/Shanghai，13:18–13:19）：检出目录中的 CLI 在一台 Debian 测试节点上执行 `add-client --apply`，退出码 0，结果为 `client-added`，列出两个客户端 ref，本地文件已写入，遗留 journal 已清除。当天更新了官方安装，但没有用官方路径重测 `add-client`。Ubuntu 没有执行 |
 | 本机客户端分组 | 操作员自己起名，把已签发客户端归到本机分组。成员是 `inbound-N-client-N`。`status` 列出分组；`export` / `pull` 可按分组写出每个成员各自的现行文件。不上传，不限制流量或到期，不启停，不删除远程客户端。没有在真实 SSH 主机上执行 |
 | 把客户端文件带回本机（`pull`） | 成功的首次安装，以及本地状态有变化的接管，会自动写到当前数据根；之后也可以再执行 `pull`。五种现行文件是 VLESS URI、二维码 PNG、Mihomo provider、Mihomo profile 和 sing-box JSON。终端只打印路径。带安装标记的安装与未标记的检出使用不同数据根，不会自动迁移。不提供订阅 URL |
 | 显式更新公网地址并保留 SSH 主机身份 | 已实现并测试 |
 | SSH 身份保护、事务恢复和本地状态保护 | 已实现，存在明确使用边界 |
-| 主机加固（`harden`） | 显式 `--plan` / `--apply`。来源限制的主机防火墙（nftables；仅当 ufw 或 firewalld 已是活动防火墙时改用它）、SSH 仅密钥，以及 Xray systemd 沙箱。操作员网段只追加。云安全组不修改。`setup` 不调用这条命令。仅有本地测试 |
+| 主机加固（`harden`） | 显式 `--plan` / `--apply`。来源限制的主机防火墙（nftables；仅当 ufw 或 firewalld 已是活动防火墙时改用它）、SSH 仅密钥，以及 Xray systemd 沙箱。操作员网段只追加。云安全组不修改。`setup` 不调用这条命令。2026-11-30：检出目录中的 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，退出码 3，`partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过。Ubuntu 的 `--apply` 尚未执行。见[使用后自检](docs/CHECKLIST.zh-CN.md) |
 | Web 可视化管理及更广泛的网络功能 | 实验阶段，**不属于首发稳定范围** |
 
 **已测试系统：** Ubuntu 24.04 LTS、Debian 13。已归档的实机验证使用 Xray v26.11.9。上述事实**不代表**支持所有 Linux 发行版、云平台、协议或客户端。
@@ -121,15 +121,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 
 `routequay export <node> --to <格式>` 只把一种文件写到私有目录，终端只打印路径，不打印 URI、YAML、JSON、UUID、密钥或 shortId。`--out` 可指定其他文件路径。内容相同则保留原文件；内容不同则拒绝并返回 `OUTPUT_EXISTS`。
 
-`routequay add-client <node>` 在已经接管的节点上为一个人或一台设备追加客户端。入站继续共用端口和 REALITY 参数。新客户端是一条新记录，之后用 `inbound-N-client-N` 选择。已有客户端的标识保持不变。这条命令不轮换私钥、shortId、服务器名或端口，也不修改 `minClientVer`。`--plan` 只读。非交互执行必须带 `--apply`。`--name` 是写到服务器上的 email，省略时为 `client-N`。`--owner` 和 `--remark` 只作为本地标注，不上传，也不出现在终端输出里。确认执行后会重启 xray，并把这个新客户端的五种文件写到私有数据目录。人类可读输出和 `--json` 只打印路径。
+`routequay add-client <node>` 在已经接管的节点上为一个人或一台设备追加客户端。入站继续共用端口和 REALITY 参数。新客户端是一条新记录，之后用 `inbound-N-client-N` 选择。已有客户端的标识保持不变。这条命令不轮换私钥、shortId、服务器名或端口，也不修改 `minClientVer`。`--plan` 只读。非交互执行必须带 `--apply`。`--name` 是写到服务器上的 email，省略时为 `client-N`。`--owner` 和 `--remark` 只作为本地标注，不上传，也不出现在终端输出里。确认执行后会重启 xray，并把这个新客户端的五种文件写到私有数据目录。人类可读输出和 `--json` 只打印路径。远端回滚没有完成时，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。
 
 `routequay group <node>` 把已经签发的客户端归到本机分组。分组名由操作员自己决定，例如 self 或 friend-a；程序不内置家人、同学或朋友这类分类。成员只写 `inbound-N-client-N`。文件是当前数据根下的 `local/private/cli-nodes/<node>/groups.local.json`，形状见 [examples/client-groups.example.json](examples/client-groups.example.json)。它和 `clients.local.json` 一样只留在本机：不上传，不出现在服务器配置里，也不执行流量、到期、启停或远程删除。`remove` 只删除这条本地分组。文件不存在表示还没有分组；文件残缺时命令失败，代码是 `GROUP_STORE_INVALID`，并且不改写该文件、也不改远程客户端。`status` 列出分组名和成员 ref。`export` 与 `pull` 可以加 `--group <name>`，为每个成员分别写入现行文件，仍然只打印路径。这不是分组订阅地址，也不会把多个客户端合成一个公开文件。`--owner` 和 `--remark` 继续只写在 `clients.local.json`，终端不打印。
 
 `routequay pull <node>` 复用上述导出器，把五种现行文件写进当前数据根下的 `local/private/cli-nodes/<node>/`：`<ref>.vless.txt`、`<ref>.vless.png`、`<ref>.mihomo-provider.yaml`、`<ref>.mihomo-profile.yaml`、`<ref>.sing-box.json`。多于一个客户端时加上 `--client <ref>`。`--out` 必须是已经存在的目录。成功的首次安装，以及接管时本地状态发生变化，会自动写下同样的五个文件。多个客户端时自动带回不会猜测客户端：接管可以完成，带回失败并返回 `CLIENT_SELECTION_REQUIRED`，此时再执行 `pull --client <ref>`。本地状态没有变化的接管不重写这五个文件。默认的人类可读输出和 `--json` 只打印目标目录和路径，不打印 URI、UUID、密钥或 shortId。`status`、`export` 和 `pull` 使用同一套 `inbound-N-client-N` 引用。
 
-数据根有两处，各自保留，没有自动迁移。程序目录带有安装标记 `routequay-install.json` 时，数据根是 `%USERPROFILE%\.routequay\`。`--data-dir` 只覆盖这一次命令，`ROUTEQUAY_DATA_DIR` 次之。用户配置 `config.json` 里的 `dataDir` 只对这种已安装副本生效，模板值是 `~/.routequay`。没有安装标记的检出目录使用仓库根，节点状态在仓库的 `local/private`；此时 `config.json` 里的 `dataDir` 不会把数据根改到用户主目录。在检出目录里创建的节点状态，已安装的 `routequay` 看不到。要使用那些状态，在安装数据根里安装或接管该节点，或用 `--data-dir` 指向检出目录。`--data-dir` 是包含 `local/private` 的数据根，不是 `local/private` 目录本身。`config.json` 的 `nodes` 只记录 SSH 别名等操作员配置，不能代替 `local/private/cli-nodes/<node>/` 下的节点状态。更新已有安装之后，`%USERPROFILE%\.routequay\` 里可能仍然只有 `config.json`，没有节点状态。这时 `routequay pull <node>` 在 SSH 之前失败，代码是 `SETUP_REQUIRED`（退出码 2）。这是预期结果。
+数据根有两处，各自保留，没有自动迁移。程序目录带有安装标记 `routequay-install.json` 时，数据根是 `%USERPROFILE%\.routequay\`。`--data-dir` 只覆盖这一次命令，`ROUTEQUAY_DATA_DIR` 次之。用户配置 `config.json` 里的 `dataDir` 只对这种已安装副本生效，模板值是 `~/.routequay`。没有安装标记的检出目录使用仓库根，节点状态在仓库的 `local/private`；此时 `config.json` 里的 `dataDir` 不会把数据根改到用户主目录。在检出目录里创建的节点状态，已安装的 `routequay` 看不到。要使用那些状态，在安装数据根里安装或接管该节点，或用 `--data-dir` 指向检出目录。`--data-dir` 是包含 `local/private` 的数据根，不是 `local/private` 目录本身。`config.json` 的 `nodes` 只记录 SSH 别名等操作员配置，不能代替 `local/private/cli-nodes/<node>/` 下的节点状态。更新已有安装之后，`%USERPROFILE%\.routequay\` 里可能仍然只有 `config.json`，没有节点状态。这时 `routequay pull <node>` 在 SSH 之前失败，代码是 `SETUP_REQUIRED`（退出码 2）。这是预期结果。同一情况下 `status` 仍会尝试 SSH，连不上时可以是 `SSH_UNAVAILABLE`（退出码 4）。这是两条命令的预期差别。
 
-当前数据根里已经有该节点的本地状态时，`pull` 仍会先通过 SSH 探测服务器，然后再写文件。SSH 无法连接时，正式错误是 `SSH_UNAVAILABLE`（退出码 4）。五个现行文件不会被写入或修改。这种连不上的结果使用 `SSH_UNAVAILABLE`；`SSH_AUTH_FAILED` 是另一条错误。
+当前数据根里已经有该节点的本地状态时，`pull` 仍会先通过 SSH 探测服务器，然后再写文件。SSH 无法连接时，正式错误是 `SSH_UNAVAILABLE`（退出码 4）。五个现行文件不会被写入或修改。标准输出为空、标准错误里出现 `Permission denied` 时，代码是 `SSH_AUTH_FAILED`（退出码仍是 4）。当前出口没有被操作员自己的云安全组放行时，常见结果是 `SSH_UNAVAILABLE`。云安全组由操作员维护；CLI 不创建、不覆盖、不删除这些规则。习惯上只追加。
 
 `pull` 对这个目录里的同名现行文件：逐字节相同则保留并重新收紧权限；字节不同则覆盖。符号链接直接拒绝。权限收紧失败时命令失败并停止，不把凭据留在更宽松的文件里。`pull --out` 指向的已有目录也会被收紧为仅当前用户可访问。`export --out` 复制出去的文件，之后的 `pull` 不会修改。`endpoint` 不刷新已有现行文件；地址变更后再执行 `pull`。
 
@@ -165,17 +165,19 @@ Mihomo 的 TLS/REALITY 文档写明不考虑与 xray-core v26.7.11 及更新版�
 
 ## 主机加固
 
-`routequay harden <node> --plan` 读取已接管节点并打印加固计划，不改主机。这套默认只包含三件事：按来源限制的主机防火墙、SSH 仅密钥，以及 Xray 的 systemd 沙箱。
+`routequay harden <node> --plan` 读取已接管节点并打印加固计划，不改主机。这套默认只包含三件事：按来源限制的主机防火墙、SSH 仅密钥，以及 Xray 的 systemd 沙箱。出口是否可用，按[使用后自检](docs/CHECKLIST.zh-CN.md)核对，不用普通 `ping` 下结论。
 
-优先使用 nftables。只有 ufw 或 firewalld 已经是活动防火墙时才改用它。这条命令不安装软件包，也不启用 unattended-upgrades、logrotate、Lynis、vnStat、sysstat、mtr、iperf3 或 Fail2ban。SSH 已按来源限制时不启用 Fail2ban。CrowdSec、AppArmor、AIDE、auditd、Netdata、Prometheus 和 Grafana 不属于这套默认。
+优先使用 nftables。只有 ufw 或 firewalld 已经是活动防火墙时才改用它。这条命令不安装软件包。发行版需要已经有 nftables，后端才会被看见；非 root 的交互式 `nft` 找不到，不能单独当成故障，因为加固以 root 或 `sudo -n` 运行，常见路径是 `/usr/sbin/nft`。也不启用 unattended-upgrades、logrotate、Lynis、vnStat、sysstat、mtr、iperf3 或 Fail2ban。SSH 已按来源限制时不启用 Fail2ban。CrowdSec、AppArmor、AIDE、auditd、Netdata、Prometheus 和 Grafana 不属于这套默认。
 
-新的网段只来自可重复的 `--cidr`，或本机配置里的 `allowCidrs`。广域网地址变化时只追加。已有放行不删除。SSH 端口是当前这条 SSH 连接的端口。Xray 端口来自已接管配置里的托管入站。`203.0.113.0/24`、`198.51.100.0/24`、`192.0.2.0/24` 和 `2001:db8::/32` 是文档保留范围。
+新的网段只来自可重复的 `--cidr`，或操作员配置里的 `allowCidrs`。即使命令来自检出目录，这份列表也从正式操作员配置读取：Windows 上通常是 `%USERPROFILE%\.routequay\config.json`，设置了 `ROUTEQUAY_CONFIG` 时用该文件。它不在检出目录的 `local/private`。`allowCidrs` 与 `ssh`、`dataDir`、`nodes` 同级，是带前缀的 CIDR 字符串数组，一份列表最多 16 条，不能写进 `ssh`。节点上的同名数组合并后超过 16 条时，代码是 `HARDEN_CIDR_INVALID`。空列表得到 `HARDEN_CIDR_REQUIRED`。`0.0.0.0/0` 和 `::/0` 会被拒绝。配置文件里的无效占位或 JSON 语法错误会让 `status` 和 `harden --plan` 返回 `OPERATOR_CONFIG_INVALID`（退出码 2），并且不会尝试 SSH。这些网段是要放行的来源网络，也就是操作员当前的 SSH 或客户端出口，不是 VPS 的目的地址。两台服务器共用一个出口时，使用同一份根级列表。经过 NAT 或 TUN 后，服务器看到的是公网出口。广域网地址变化时只追加。已有放行不删除。SSH 端口是当前这条 SSH 连接的端口。Xray 端口来自已接管配置里的托管入站。`203.0.113.0/24`、`198.51.100.0/24`、`192.0.2.0/24` 和 `2001:db8::/32` 是文档保留范围。
 
-非交互或带 `--json` 时，只有 `--apply` 才会改主机。`--plan` 和 `--apply` 不能同时使用。当前 SSH 来源没有被已有放行或本次网段覆盖时，命令会在改默认策略之前停止。云安全组不创建、不替换、不删除。`setup --apply` 仍然不改防火墙。`CHECK_FIREWALL_AND_CLOUD_RULES` 仍只是提醒。
+非交互或带 `--json` 时，只有 `--apply` 才会改主机。`--plan` 和 `--apply` 不能同时使用。当前 SSH 来源没有被已有放行或本次网段覆盖时，命令会在改默认策略之前停止。云安全组不创建、不替换、不删除。`setup --apply` 仍然不改防火墙。`CHECK_FIREWALL_AND_CLOUD_RULES` 仍只是提醒，需要时另执行 `harden --plan` 或 `harden --apply`。
 
-已安装副本的操作员配置在 `%USERPROFILE%\.routequay\`。检出目录的节点状态在 `local/private`。
+已安装副本的操作员配置在 `%USERPROFILE%\.routequay\`。检出目录的节点状态在 `local/private`。省略 `ssh` 或写成 `"ssh": {}` 都使用默认 OpenSSH。省略 `identityFile` 时，OpenSSH 默认密钥或 ssh-agent 可以完成实机 `status`。模板里的示例节点不能代替已经保存的节点状态。
 
-应用退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示验证通过。失败后，先核对报告的阻塞和变更状态，再决定是否重试。即使回滚已验证，先前追加的防火墙规则仍可能保留。 [测试说明](docs/TESTING.zh-CN.md)
+应用退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示这次应用已经核对通过。2026-11-30，检出目录中的 CLI 在一台 Debian 测试节点上执行 `harden --apply --json`，退出码为 3，`status` 为 `partial`，`changed` 为 `true`，代码为 `HARDEN_XRAY_PORT_NOT_LISTENING`，结果里没有 `rollback`。请按 `partial` 记录。紧接着的 `status` 退出码为 0，节点为 `managed`，SSH 可达，Xray 为 `active`，`diskMatchesRunning` 为 `true`，已有客户端 ref 仍在。随后的 `harden --plan` 退出码为 0，没有阻塞，也没有剩余动作。操作员确认交互 SSH 仍可用，已有客户端通过了出口自检。Ubuntu 上还没有执行 `harden --apply`。
+
+看到 `partial` 时，先用 `status`、`harden --plan`、SSH 和[出口自检](docs/CHECKLIST.zh-CN.md)重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。一种尚未单独证明的解释是：沙箱相关的 Xray 重启有一个短窗口，事后检查当时没有看到监听，服务随后恢复。即使回滚已验证，先前追加的防火墙规则仍可能保留。记录见 [测试说明](docs/TESTING.zh-CN.md)。
 
 ## 🧪 测试
 
@@ -187,15 +189,16 @@ npm run test:unit
 npm run test:safety
 ```
 
-`npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测及其边界。本地 mock 测试通过不等于新环境一定部署成功。
+`npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测、2026-11-28 的 Debian `add-client`，以及 2026-11-30 的主机加固与出口自检。本地 mock 测试通过不等于新环境一定部署成功。
 
-测试依据与限制见 [测试说明](docs/TESTING.zh-CN.md)。
+测试依据与限制见 [测试说明](docs/TESTING.zh-CN.md)。使用之后的核对见 [使用后自检](docs/CHECKLIST.zh-CN.md)。
 
 ## 🔐 安全提醒与限制
 
 - **严禁提交** SSH 私钥、令牌、真实 VLESS 链接、本地私有节点状态、可能包含敏感字段的安装 journal 和导出产物。
 - 执行变更前先检查 `setup --plan`。`setup` 不修改主机防火墙或 SSH 配置。不要假定工具会自动设置云安全组或随意替换已有服务。
-- `routequay harden` 是单独的命令。`--plan` 只读。只有操作员通过 `--cidr` 或 `allowCidrs` 给出网段，并用 `--apply` 确认后才会改主机。新网段只追加，不删除已有放行。文档网段 `203.0.113.0/24` 不是操作员的网络。
+- `routequay harden` 是单独的命令。`--plan` 只读。只有操作员通过 `--cidr` 或 `allowCidrs` 给出网段，并用 `--apply` 确认后才会改主机。新网段只追加，不删除已有放行。文档网段 `203.0.113.0/24` 不是操作员的网络。`partial` / `HARDEN_XRAY_PORT_NOT_LISTENING` 先按[使用后自检](docs/CHECKLIST.zh-CN.md)重新核对。
+- SSH 中断可以让安装收据停留在 `unknown`，随后 `setup` 返回 `TRANSACTION_RECOVERY_REQUIRED`（退出码 3）。保留本地安装 journal 和远端备份收据。
 - 必须保留严格 SSH 主机密钥校验；连接地址变化与服务器身份变化不是一回事。
 - 不支持旧版写者与新版节点锁协议混用。遗留 guard/锁需要先确认相关操作全部静默，再人工核查恢复。
 - 当前 CLI **并非**通用内外网虚拟组网方案，也不是已达到生产成熟度的多用户 Web 面板。
