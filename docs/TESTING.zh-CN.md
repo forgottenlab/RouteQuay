@@ -162,13 +162,13 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 - 不代表对所有 Linux 版本或云服务商提供兼容保证。
 - 不代表已经验证长期稳定性、全部网络运营商或高负载吞吐。
 - 不代表实验性的 Web 管理功能达到可发布质量。
-- 本地模拟通过不等于远端实机测试重新执行。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。Ubuntu 的 `harden --apply` 尚未执行。普通 `ping` 不是出口自检的结论。
+- 本地模拟通过不等于远端实机测试重新执行。v0.1.0 不新增实机记录。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu；Ubuntu 也没有这次的 `add-client --apply`。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。沙箱重启窗口仍是尚未单独证明的解释。Ubuntu 的 `harden --apply` 尚未执行。本机分组没有真实 SSH 记录。普通 `ping` 不是出口自检的结论。文档里的本地端口写成 `端口`，不是官方默认。
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。
 
 ## Windows 安装器
 
-`npm run test:installer` 在临时目录检查精简运行包的安装、当前用户 PATH 垫片解析、更新和卸载。更新与卸载不得改动单独的用户数据目录。测试不连接 SSH，不写注册表，也不安装 Node.js。PowerShell 入口由同一套 Node 安装逻辑执行；脚本本身在 Linux 检查里只做文本约束（确认后才改当前用户 PATH、不改系统级 PATH、不删除用户配置）。Windows ACL 仍由既有的私有路径助手负责，本项测试不把它记成已经在 Windows 上执行。2026-11-24 的 Windows 操作员核对另记正式更新命令在未加 `-ConfirmPath`、且当前用户 PATH 已含程序目录时输出 `pathUpdated` 为 `false`，并保留用户配置。那次核对不是本项 Linux 安装器测试。
+`npm run test:installer` 在临时目录检查精简运行包的安装、当前用户 PATH 垫片解析、更新和卸载。更新与卸载不得改动单独的用户数据目录。发布用的压缩包是 `npm run pack:runtime` 写出的 `dist/routequay-runtime-win.zip`。这些测试检查的是仓库里的安装逻辑，不是从 GitHub Release 下载后再装一次。测试不连接 SSH，不写注册表，也不安装 Node.js。PowerShell 入口由同一套 Node 安装逻辑执行；脚本本身在 Linux 检查里只做文本约束（确认后才改当前用户 PATH、不改系统级 PATH、不删除用户配置）。Windows ACL 仍由既有的私有路径助手负责，本项测试不把它记成已经在 Windows 上执行。2026-11-24 的 Windows 操作员核对另记正式更新命令在未加 `-ConfirmPath`、且当前用户 PATH 已含程序目录时输出 `pathUpdated` 为 `false`，并保留用户配置。那次核对不是本项 Linux 安装器测试。
 
 `npm ci` 在 Windows 上不能直接 `spawn` / `spawnSync` 一个 `.cmd` 或 `.bat`。Node.js 在没有 `shell` 时会返回 `EINVAL`；Volta 这类 `npm.cmd` 会走到这条路径。安装器改为通过 `cmd.exe /d /s /c` 运行 `npm.cmd` 和固定的 `ci` 参数。失败结果除 `NPM_CI_FAILED` 外还带删减后的 `reason`。测试断言这条调用形状，并用临时目录里的假 `npm` 走一遍不带 `--skip-npm` 的安装。Linux 检查不执行 PowerShell，也不执行真实 `.cmd`，也不碰真实用户配置目录。
 

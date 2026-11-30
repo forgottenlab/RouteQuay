@@ -2,7 +2,7 @@
 
 [English](INSTALL.md) | [简体中文 README](../README.zh-CN.md) | [使用后自检](CHECKLIST.zh-CN.md)
 
-尚未发布 GitHub Release。可以从当前仓库安装一份供当前用户使用的精简运行包。安装器不会安装 Node.js，不会修改系统级 PATH，也不会删除私有节点状态。
+版本 0.1.0 从 GitHub Release 标签 `v0.1.0` 提供精简 Windows 运行包。资产文件名是 `routequay-runtime-win.zip`。解压后运行包内的 `scripts/install.ps1`；不要只下载这一个脚本。也可以从当前仓库的同一路径安装。安装器不会安装 Node.js，不会修改系统级 PATH，也不会删除私有节点状态。
 
 可选的本机助手技能在仓库 `.agents/skills/routequay/`。安装器不把它复制进运行包，也不会把它安装到远端主机。不加载它时，`routequay` 仍然完整可用。
 
@@ -13,6 +13,12 @@
 - Node.js 版本以 `package.json` 的 `engines.node` 为准（当前为 `>=22.19.0`）
 
 OpenSSH、已配置的 SSH 主机别名和已知主机密钥，与在仓库目录中运行时相同。
+
+## 取得 v0.1.0 运行包
+
+1. 确认本机已经安装 Node.js 和 npm。版本以 `package.json` 的 `engines.node` 为准（当前为 `>=22.19.0`）。安装器只检查这个版本，不会代为安装 Node.js。
+2. 从 GitHub Release 标签 `v0.1.0` 下载 `routequay-runtime-win.zip`。这份文件由 `npm run pack:runtime` 生成，文件名本身不带版本号；版本写在 Release 标签和包内 `package.json` 的 `0.1.0`。
+3. 解压整个压缩包。PowerShell 安装脚本位于解压目录的 `scripts/install.ps1`，并且要和包内的 `package.json`、程序文件放在一起运行。
 
 ## 安装
 
@@ -69,6 +75,8 @@ routequay pull example-node
 
 `harden --apply` 退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示这次应用已经核对通过。返回 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING` 时，先用 `status`、`harden --plan`、SSH 和下面的出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。2026-11-30 在一台 Debian 测试节点上的一次应用就是这个结果；Ubuntu 的 `--apply` 尚未执行。`setup` 不修改防火墙或 SSH。
 
+v0.1.0 不扩大这些实机记录。Debian 上较早的 `add-client --apply` 已成功；官方安装路径上的 `add-client` 在后续改动后没有重测。Ubuntu 没有这次的 `add-client --apply`，也没有 `harden --apply`。本机分组没有真实 SSH 记录。上面的 Debian `harden --apply` 保持为 `partial`，不是 `hardened`。沙箱重启只是尚未单独证明的一种解释。自检命令里的 `端口` 是占位，不是官方默认端口。
+
 SSH 中断可以让安装收据停留在 `unknown`，随后 `setup` 返回 `TRANSACTION_RECOVERY_REQUIRED`（退出码 3）。保留本地安装 journal 和远端备份收据。追加客户端时若远端回滚没有完成，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。期望配置已经在服务器上时，journal 要留下来，下次 `--apply` 才能走 `finish-client`。
 
 ## 使用后自检
@@ -88,7 +96,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Action uninstall -Yes
 ```
 
-已有 Windows 安装的正式更新，在检出目录执行上面的第一条命令。它替换现有目标目录中的程序文件，不删除 `%USERPROFILE%\.routequay\` 里的用户配置，也不迁移检出目录里的节点状态。这条命令不带 `-ConfirmPath`。交互运行会先询问是否把程序目录加入当前用户 PATH；非交互运行不修改 PATH，安装器输出的 `pathUpdated` 为 `false`。当前用户 PATH 已经包含程序目录时，只要这次没有确认 PATH，更新也不改写 PATH。传入 `-ConfirmPath` 会写入当前用户 PATH，那时 `pathUpdated` 为 `true`。系统级 PATH 仍然不改。省略 `-InstallDir` 时，目标仍是默认程序目录 `%LOCALAPPDATA%\Programs\RouteQuay`；安装时如果用了其他目录，更新时传入同一个 `-InstallDir`。
+已有 Windows 安装的更新，在新解压的 v0.1.0 运行包目录，或该版本的检出目录，执行上面的第一条命令。它替换现有目标目录中的程序文件，不删除 `%USERPROFILE%\.routequay\` 里的用户配置，也不迁移检出目录里的节点状态。这条命令不带 `-ConfirmPath`。交互运行会先询问是否把程序目录加入当前用户 PATH；非交互运行不修改 PATH，安装器输出的 `pathUpdated` 为 `false`。当前用户 PATH 已经包含程序目录时，只要这次没有确认 PATH，更新也不改写 PATH。传入 `-ConfirmPath` 会写入当前用户 PATH，那时 `pathUpdated` 为 `true`。系统级 PATH 仍然不改。省略 `-InstallDir` 时，目标仍是默认程序目录 `%LOCALAPPDATA%\Programs\RouteQuay`；安装时如果用了其他目录，更新时传入同一个 `-InstallDir`。
 
 卸载会删除程序文件、程序目录中的 `node_modules`，以及该目录对应的当前用户 PATH 项。更新和卸载都不会删除 `%USERPROFILE%\.routequay\`，也不会删除仓库里的 `local\`。
 
@@ -100,4 +108,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 npm run pack:runtime
 ```
 
-压缩包写到 `dist/routequay-runtime-win.zip`。打包不会发布 tag，也不会创建 GitHub Release。
+压缩包写到 `dist/routequay-runtime-win.zip`。这就是标签 `v0.1.0` 附带的资产。打包不会创建 tag，也不会创建 GitHub Release。技能目录 `.agents/skills/routequay/` 不在这份压缩包里。

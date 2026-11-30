@@ -2,7 +2,7 @@
 
 [简体中文](INSTALL.zh-CN.md) | [English README](../README.md) | [Self-check](CHECKLIST.md)
 
-GitHub Releases are not published yet. This checkout can install a slim runtime for the current user. The installer does not install Node.js, does not change the machine PATH, and does not delete private node state.
+Version 0.1.0 distributes a slim Windows runtime from the GitHub Release tag `v0.1.0`. The asset name is `routequay-runtime-win.zip`. After unpacking, run `scripts/install.ps1` from inside that package; do not download the script by itself. The same path in this checkout can be used as well. The installer does not install Node.js, does not change the machine PATH, and does not delete private node state.
 
 The optional local assistant skill lives in this repository at `.agents/skills/routequay/`. The installer does not copy it into the runtime, and it is not installed on the remote host. `routequay` stays complete when that skill is not loaded.
 
@@ -13,6 +13,12 @@ The optional local assistant skill lives in this repository at `.agents/skills/r
 - The required Node.js version is `engines.node` in `package.json` (currently `>=22.19.0`)
 
 OpenSSH, a configured SSH host alias, and known host keys are the same prerequisites as a checkout run.
+
+## Obtain the v0.1.0 runtime
+
+1. Confirm that Node.js and npm are already installed. The required version is `engines.node` in `package.json` (currently `>=22.19.0`). The installer checks that version and does not install Node.js.
+2. Download `routequay-runtime-win.zip` from the GitHub Release tag `v0.1.0`. `npm run pack:runtime` produces this file. The file name has no version suffix; the version is the Release tag and `0.1.0` inside the package's `package.json`.
+3. Unpack the whole zip. The PowerShell installer is `scripts/install.ps1` in that directory, and it has to run next to the package's `package.json` and program files.
 
 ## Install
 
@@ -69,6 +75,8 @@ routequay pull example-node
 
 `harden --apply` is verified when the exit code is 0 and the status is `hardened` or `unchanged`. After `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`, re-check with `status`, `harden --plan`, SSH, and the outbound check below. Do not immediately run `--apply` again, and do not hand-edit the host firewall. One apply on a Debian test node on 2026-11-30 returned that result. Ubuntu `--apply` has not been run. `setup` does not change the firewall or SSH.
 
+v0.1.0 does not add live coverage. An earlier Debian `add-client --apply` succeeded. Official-path `add-client` was not retested after later changes. Ubuntu has no `add-client --apply` and no `harden --apply` in this campaign. Local client groups have no live SSH record. The Debian `harden --apply` above stays `partial`, not `hardened`. A sandbox restart is only an unproven explanation. `端口` in the self-check command is a placeholder, not an official default port.
+
 An interrupted SSH session can leave an install receipt `unknown`. `setup` then returns `TRANSACTION_RECOVERY_REQUIRED` (exit 3). Keep the local install journal and the remote backup receipt. A remote rollback that does not finish while adding a client is `CLIENT_CHANGE_ROLLBACK_FAILED`. When the intended config is already on the server, a later `--apply` only finishes local files. The plan action is `finish-client`, and it does not append another UUID. Do not delete the client-change journal by hand. It has to stay when the intended config is already on the server, so the next `--apply` can take the `finish-client` path.
 
 ## Post-use self-check
@@ -88,7 +96,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Action uninstall -Yes
 ```
 
-The official update of an existing Windows install is the first command above, run from the checkout. It replaces program files in the existing destination. It does not delete user configuration in `%USERPROFILE%\.routequay\`, and it does not migrate node state out of the checkout. That command does not pass `-ConfirmPath`. An interactive run still asks before it changes the current-user PATH. A non-interactive run leaves PATH unchanged and the installer reports `pathUpdated` as `false`. When the current-user PATH already contains the program directory, an update that does not confirm PATH leaves PATH unchanged. Passing `-ConfirmPath` writes the current-user PATH, and then `pathUpdated` is `true`. The machine PATH stays unchanged. When `-InstallDir` is omitted, the destination remains the default program directory `%LOCALAPPDATA%\Programs\RouteQuay`. An install that used another directory needs that same `-InstallDir` on update.
+The update of an existing Windows install is the first command above, run from the newly unpacked v0.1.0 runtime or from a checkout of that version. It replaces program files in the existing destination. It does not delete user configuration in `%USERPROFILE%\.routequay\`, and it does not migrate node state out of the checkout. That command does not pass `-ConfirmPath`. An interactive run still asks before it changes the current-user PATH. A non-interactive run leaves PATH unchanged and the installer reports `pathUpdated` as `false`. When the current-user PATH already contains the program directory, an update that does not confirm PATH leaves PATH unchanged. Passing `-ConfirmPath` writes the current-user PATH, and then `pathUpdated` is `true`. The machine PATH stays unchanged. When `-InstallDir` is omitted, the destination remains the default program directory `%LOCALAPPDATA%\Programs\RouteQuay`. An install that used another directory needs that same `-InstallDir` on update.
 
 Uninstall removes the program files, the program directory's `node_modules`, and the current-user PATH entry created for that directory. Neither update nor uninstall deletes `%USERPROFILE%\.routequay\` or a checkout `local\` directory.
 
@@ -100,4 +108,4 @@ From the checkout:
 npm run pack:runtime
 ```
 
-The zip is written to `dist/routequay-runtime-win.zip`. Building the zip does not publish a tag or a GitHub Release.
+The zip is written to `dist/routequay-runtime-win.zip`. That file is the asset for the tag `v0.1.0`. Building the zip does not create a tag or a GitHub Release. The skill directory `.agents/skills/routequay/` is not in this zip.
