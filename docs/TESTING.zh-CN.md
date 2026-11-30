@@ -1,6 +1,6 @@
 # 🧪 RouteQuay 测试说明
 
-[English README](../README.md) | [简体中文 README](../README.zh-CN.md)
+[English README](../README.md) | [简体中文 README](../README.zh-CN.md) | [使用后自检](CHECKLIST.zh-CN.md)
 
 本页说明当前已掌握的测试证据与首次公开前仍需执行的验证。它不是自动生成的 CI 状态报告。
 
@@ -9,10 +9,12 @@
 - 已归档的 Ubuntu 24.04 LTS、Debian 13 实机验收：首次安装、状态校验、客户端导出、v2rayN 实际 HTTPS 请求均通过。
 - 2026-11-21（Asia/Shanghai，UTC+8）在这两台已测 VPS 上补充了有限的 Mihomo、FlClash 与 v2rayN 二维码图像导入记录。边界见下文同名小节，不扩大发行版或客户端范围，也不改写更早的安装验收。
 - 2026-11-23 复测了 FlClash 0.9.4 对官方 profile 的文件导入（两台验收节点的延迟测试成功）、Shadowrocket 的导入，以及 sing-box 1.14.4 对 Xray 26.11.9 的 REALITY 握手。结果与边界见下文同名小节，不扩大发行版范围，也不改写更早的安装验收。
+- 2026-11-28（Asia/Shanghai，13:18–13:19）：检出目录中的 CLI 在一台 Debian 测试节点上执行 `add-client --apply`，退出码 0，结果为 `client-added`。官方路径上的 `add-client` 没有重测，Ubuntu 没有执行，本机分组也没有在真实 SSH 主机上执行。
+- 2026-11-30：同一类检出 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，结果为 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过，已有客户端经出口自检返回 `204`。Ubuntu 的 `harden --apply` 尚未执行。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
 - Debian 曾出现旧公网 IP 的特定连接路径问题。通过合法更换公网 IP 并进行 SSH 主机身份验证后，完成端到端代理验证。旧 IP 的最终丢包位置及根因未被证明。
 - 新增 endpoint 更新、安全 journal 校验、并发 export 与节点锁清理逻辑完成本地测试和针对性独立复审。
-- 操作员配置里的 `ssh.configPath`（`ssh -F`）和节点 `identityFile`（`ssh -i` 与 `IdentitiesOnly=yes`）由本地参数测试覆盖。这些测试不启动 ssh，不读取私钥字节，也不连接远程主机。配置文件或密钥路径缺失、是符号链接、为空、过大，或在 POSIX 上对组/其他用户可读时，在启动 ssh 之前失败，输出只有错误码。模板本身不包含这两项路径，避免 `init-config` 把示例路径传给 ssh。
-- `add-client` 在本地 mock 中覆盖：向已有入站追加一个客户端、已有客户端与 REALITY 参数保持不变、`minClientVer` 不被改写、多个客户端时 `pull` / `export` 仍要求显式 ref、`status` 返回 `inbound-N-client-N`。终端和 JSON 只检查路径，不断言 URI、UUID、私钥或 shortId。远程追加脚本在临时文件上检查拒绝轮换和失败回滚。Linux 上另有一项检查不设置 `ROUTEQUAY_CLIENT_LOCAL`：在用户命名空间里把临时文件系统挂到 `/var/backups`，用目录描述符加锁，再走收据、配置写入和假的重启路径。该项里 `open()` 目录得到 `IsADirectoryError`，锁仍然成功。远端回滚失败或无法识别的结果会保留标记、退出码和异常类名；重新探测后配置仍是基线时，删除这次客户端变更日志。非 Linux 上这项目录锁检查直接返回，不记成已经执行。这些测试不连接 SSH，也不在真实节点上重启 Xray。
+- 操作员配置里的 `ssh.configPath`（`ssh -F`）和节点 `identityFile`（`ssh -i` 与 `IdentitiesOnly=yes`）由本地参数测试覆盖。这些测试不启动 ssh，不读取私钥字节，也不连接远程主机。配置文件或密钥路径缺失、是符号链接、为空、过大，或在 POSIX 上对组/其他用户可读时，在启动 ssh 之前失败，输出只有错误码。模板本身不包含这两项路径，避免 `init-config` 把示例路径传给 ssh。另有一次实机 `status` 省略 `identityFile`，由 OpenSSH 默认密钥或 ssh-agent 完成认证并成功。那次是真实 SSH，不能由本项本地参数测试代替。见下文 2026-11-28 至 2026-11-30 的记录。
+- `add-client` 在本地 mock 中覆盖：向已有入站追加一个客户端、已有客户端与 REALITY 参数保持不变、`minClientVer` 不被改写、多个客户端时 `pull` / `export` 仍要求显式 ref、`status` 返回 `inbound-N-client-N`。终端和 JSON 只检查路径，不断言 URI、UUID、私钥或 shortId。远程追加脚本在临时文件上检查拒绝轮换和失败回滚。Linux 上另有一项检查不设置 `ROUTEQUAY_CLIENT_LOCAL`：在用户命名空间里把临时文件系统挂到 `/var/backups`，用目录描述符加锁，再走收据、配置写入和假的重启路径。该项里 `open()` 目录得到 `IsADirectoryError`，锁仍然成功。远端回滚失败或无法识别的结果会保留标记、退出码和异常类名；重新探测后配置仍是基线时，删除这次客户端变更日志。非 Linux 上这项目录锁检查直接返回，不记成已经执行。这些测试不连接 SSH，也不在真实节点上重启 Xray。2026-11-28 的 Debian `add-client --apply` 是另一次实机记录，见下文，不把本段 mock 改写成已经覆盖官方路径或 Ubuntu。
 - 本机分组在本地 mock 中覆盖：创建、列出、重命名、删除分组，以及添加和移除成员。成员是 `inbound-N-client-N`。分组文件缺失时列出为空；残缺文件失败且不改写。删除分组不改远程客户端。`status` 只显示分组名和 ref。`export` / `pull --group` 为每个成员分别写现行文件。终端和 JSON 只检查路径、分组名和 ref，不断言 URI、UUID、私钥或 shortId。这些测试不连接 SSH。
 - 可选本机技能由 `npm run test:skill` 检查，`npm run test:smoke` 也会调用同一检查。技能文件是 `.agents/skills/routequay/SKILL.md`。它点名的命令必须出现在 `routequay --help`。检查脚本把分享链接方案拼接起来，只用来确认禁令写在正文里、示例块里没有它，并且没有带载荷的链接。脚本不写入 UUID 或私钥，只断言技能里没有这两种材料。操作员配置模板仍然没有 `ssh.configPath`、`knownHostsPath` 和 `identityFile`。运行包清单不包含该技能。这项检查不连接 SSH。
 
@@ -123,18 +125,44 @@ Xray 端口来自夹具配置里的托管入站。回环地址上的入站不计
 
 应用回归使用 Python 夹具和 CLI 假 SSH 传输。用例覆盖应用后服务异常、探测失败、仍有待执行动作、部分变更及沙箱恢复故障。应用失败时保留受信任的错误码和 blocker，`changed: true` 表示已确认有变更，`false` 表示已确认没有剩余变更，`null` 表示无法确认是否发生变更。失败状态 `unknown` 也可与 `changed: true` 同时出现，表示已知有变更、最终状态仍待核对。`rollback: verified` 指本次配置恢复已经验证，先前追加的防火墙变更仍可能保留。终端和 JSON 使用相同的状态、错误码和退出码。
 
-这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异，也不代表已经在 VPS 上执行过这套默认。
+这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异。本地夹具不代表已经在 VPS 上执行过这套默认。2026-11-30 的 Debian 检出 CLI 记录见下文；那一次 `--apply` 的结果是 `partial`。Ubuntu 的 `--apply` 仍未执行。
 
 ### 2026-11-28 主机加固本地检查
 
 Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund` 和 `npm run check`：类型检查通过；单元 29、安全 5、SSH 信任 3、CLI 72、安装器 16 全部通过，0 失败。smoke、技能检查和候选文件扫描（75 个文件）通过。没有连接 SSH，没有在验收 VPS 上执行 `harden --apply`。
+
+## 2026-11-28 至 2026-11-30 操作员实机核对
+
+本节只记录检出目录中的 CLI 在一台 Debian 测试节点上已经核对过的结果，以及同一时期操作员可见的恢复代码。不写主机名、地址、安全组网段、实例标识、UUID、密钥或节点链接，也不把这些结果写成 Ubuntu 已执行，或官方安装路径上的 `add-client` 已重测。本机分组仍然没有在真实 SSH 主机上执行。
+
+**2026-11-28（Asia/Shanghai，13:18–13:19）`add-client --apply`。** 退出码 0，结果为 `client-added`，列出两个客户端 ref，本地文件已写入，遗留 journal 已清除。当天更新了官方 Windows 安装。没有再用官方路径上的 `routequay` 重测 `add-client`。Ubuntu 没有执行。
+
+**默认密钥的实机 `status`。** 省略节点 `identityFile`，由 OpenSSH 默认密钥选择或 ssh-agent 完成认证，`status` 成功。这是一次真实 SSH 检查。上文的本地参数测试不启动 ssh，不能代替它。`"ssh": {}` 与省略 `ssh` 都表示这套默认 OpenSSH。已经有可用别名时，不需要为模板补占位的 `ssh.configPath` 或 `identityFile`。模板里的 `example-node` 不代表已接管节点；SSH 别名来自检出目录或官方数据根里的节点状态。
+
+**只有操作员配置、没有节点状态。** 官方数据根里可以只有 `%USERPROFILE%\.routequay\config.json`。此时 `pull` 在 SSH 之前返回 `SETUP_REQUIRED`（退出码 2）。`status` 仍会尝试 SSH，连不上时可以是 `SSH_UNAVAILABLE`（退出码 4）。这是两条命令的预期差别。
+
+**`SSH_AUTH_FAILED`。** 标准输出为空、标准错误里出现 `Permission denied` 时，代码是 `SSH_AUTH_FAILED`（退出码 4）。当前出口没有被操作员自己的云安全组放行时，常见结果是 `SSH_UNAVAILABLE`，两条错误不要混用。CLI 不创建、不覆盖、不删除安全组规则。
+
+**`TRANSACTION_RECOVERY_REQUIRED`（退出码 3）。** 本地安装 journal 还在，且远端收据不是 `installed` 或 `recovered` 时，`setup` 返回这个代码。SSH 中断可以让收据检查得到 `unknown`。保留本地安装 journal 和远端备份收据。
+
+**`CLIENT_CHANGE_ROLLBACK_FAILED`。** 追加客户端时远端回滚没有完成，会看到这个代码。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。命令在确认配置已回到追加前的基线时会自己清除它；期望配置已经在服务器上时，journal 要留下来。上文的 Linux 目录锁检查覆盖回滚失败的报告方式；它不连接 SSH。
+
+**`allowCidrs`。** 即使调用检出目录中的 CLI，该字段也从正式操作员配置读取：未设置 `ROUTEQUAY_CONFIG` 时为 `%USERPROFILE%\.routequay\config.json`，不在 `local/private`。它与 `ssh`、`dataDir`、`nodes` 同级，是带前缀的 CIDR 字符串数组，最多 16 条。空列表为 `HARDEN_CIDR_REQUIRED`。`0.0.0.0/0` 和 `::/0` 会被拒绝。配置文件里的无效占位或 JSON 语法错误使 `status` 和 `harden --plan` 返回 `OPERATOR_CONFIG_INVALID`（退出码 2），并且不会尝试 SSH。这些网段是来源网络，不是 VPS 目的地址。云安全组是另一层过滤。
+
+**2026-11-30 `harden`。** 来源网段有效且 SSH 可达之后，`harden --plan` 可以是干净的：nftables 后端、没有阻塞、动作只追加。主机需要已经有发行版的 nftables，后端才会被看见。`harden` 不安装防火墙软件包。非 root 的交互式 `nft` 找不到，不能单独当成产品故障，因为加固以 root 或 `sudo -n` 运行，常见路径是 `/usr/sbin/nft`。
+
+同日一次授权的 `harden --apply --json` 返回退出码 3，`status` 为 `partial`，`changed` 为 `true`，代码为 `HARDEN_XRAY_PORT_NOT_LISTENING`，结果里没有 `rollback`。紧接着的 `status` 退出码为 0，节点为 `managed`，SSH 可达，Xray 为 `active`，`diskMatchesRunning` 为 `true`，已有客户端 ref 仍在。随后的 `harden --plan` 退出码为 0，没有阻塞，也没有剩余动作；nftables 策略为 `drop`，来源限制已经完成，`sshKeyOnly` 和 `sandbox` 为 `unchanged`。操作员确认交互 SSH 仍然可用。
+
+一种尚未单独证明的解释是：与沙箱有关的 Xray 重启有一个短窗口，事后检查当时没有看到监听，服务随后恢复。看到 `partial` 时，用 `status`、`harden --plan`、SSH 和出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。Ubuntu 的 `harden --apply` 尚未执行。
+
+**2026-11-30（Asia/Shanghai，晚间）出口自检。** 普通 `ping` 不作为结论。客户端切换到这台 Debian 测试节点后，Windows curl 经客户端已经在监听的本地 HTTP 端口和 SOCKS 端口，向 `https://www.gstatic.com/generate_204` 发 HEAD 请求。Windows 自带 curl 使用 schannel。未加 `--ssl-no-revoke` 时，可用隧道仍可能在 `HTTP/1.1 200 Connection established` 之后报 `CRYPT_E_REVOCATION_OFFLINE`（0x80092013）。加上该参数后，两条端口都返回 `HTTP/1.1 204 No Content`。SOCKS 使用 `socks5h://`。这不是 RouteQuay 的默认端口。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
 
 ## 不能从当前结果推断的事项
 
 - 不代表对所有 Linux 版本或云服务商提供兼容保证。
 - 不代表已经验证长期稳定性、全部网络运营商或高负载吞吐。
 - 不代表实验性的 Web 管理功能达到可发布质量。
-- 本地模拟通过不等于远端实机测试重新执行。
+- 本地模拟通过不等于远端实机测试重新执行。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。Ubuntu 的 `harden --apply` 尚未执行。普通 `ping` 不是出口自检的结论。
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。
 
