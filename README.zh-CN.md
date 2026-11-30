@@ -6,7 +6,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**当前状态：** 已公开早期 Core-first 源码，尚未提供正式版本安装包或 GitHub Release。
+**当前状态：** 首个公开版本是 0.1.0。Windows 安装使用 GitHub Release 标签 `v0.1.0` 的精简运行包 `routequay-runtime-win.zip`。这不是 1.0；实机范围仍以[测试说明](docs/TESTING.zh-CN.md)里已经记录的有限结果为准。
 
 RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，以简洁部署、本地优先、默认安全和明确可控为理念。**首次发布重点是 Xray CLI**，而不是完整的 VPN、内网组网平台或 Web 管理面板。
 
@@ -45,11 +45,21 @@ Path A 是 `routequay` 命令。安装、状态、导出、`pull`、`add-client`
 
 Path B 是仓库里的可选技能，文件是 `.agents/skills/routequay/SKILL.md`。CLI 不读取它。操作员在本机使用会加载 `.agents/skills/` 的助手打开本仓库，或把该目录复制到本机的用户技能目录时，助手才会看到它。未加载时，Path A 照常使用。助手只能运行已经存在的 `routequay` 命令，并且只汇报路径、节点 id、`inbound-N-client-N`、分组名和状态或错误码。不要把这个技能安装、复制或运行到 Xray 主机上。
 
-主机防火墙是显式的 `routequay harden` 命令。技能只运行这条命令，不另造路径，也不创建、修改或删除云安全组。GitHub Release 仍留在后面。不要把这个技能安装到 Xray 主机上。
+主机防火墙是显式的 `routequay harden` 命令。技能只运行这条命令，不另造路径，也不创建、修改或删除云安全组。v0.1.0 的精简运行包不包含这个技能。不要把这个技能安装到 Xray 主机上。
 
 ## 📦 安装与环境要求
 
-需要 Node.js 22.19.0 或更新版本及 npm。Node 直接运行 TypeScript；`build` 执行类型检查，不生成 bundle。在本仓库目录执行：
+需要已经安装的 Node.js 22.19.0 或更新版本及 npm。安装器不会安装 Node.js。
+
+首个公开版本 0.1.0 的 Windows 安装包是 GitHub Release 标签 `v0.1.0` 上的 `routequay-runtime-win.zip`。解压后，在该目录执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -ConfirmPath
+```
+
+PowerShell 脚本在压缩包内的 `scripts/install.ps1`，需要和包内其他文件一起使用。`-ConfirmPath` 确认修改当前用户 PATH；省略时会先询问，非交互且未确认则不改 PATH。`-InstallDir` 选择程序目录。`routequay` 是正式命令，`vpncp` 是同一程序的兼容入口。程序文件和 `%USERPROFILE%\.routequay\` 分开。更新与卸载默认不删除这份用户配置。步骤见 [Windows 安装](docs/INSTALL.zh-CN.md)。
+
+在本仓库目录开发或检查时，Node 直接运行 TypeScript；`build` 执行类型检查，不生成 bundle：
 
 ```powershell
 npm ci
@@ -58,13 +68,13 @@ npm run check
 .\routequay.cmd --help
 ```
 
-`.\vpncp.cmd` 仍然可用，并且运行同一程序。不停留在本仓库目录的当前用户安装见 [Windows 安装](docs/INSTALL.zh-CN.md)。已有 Windows 安装的正式更新，在检出目录执行：
+`.\vpncp.cmd` 仍然可用，并且运行同一程序。已有安装的更新，在新解压的运行包或检出目录执行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Action update -Yes
 ```
 
-这条命令更新现有目标目录里的程序文件，不删除用户配置，也不把检出目录里的节点状态迁走。不带 `-ConfirmPath` 时，非交互运行不修改 PATH，安装器输出的 `pathUpdated` 为 `false`；交互运行仍会询问。当前用户 PATH 已经包含程序目录、且这次没有确认 PATH 时，更新不改写 PATH。`routequay init-config` 会在操作员配置不存在时创建它，并且只打印路径。尚未发布带版本号的 GitHub Release。
+这条命令更新现有目标目录里的程序文件，不删除用户配置，也不把检出目录里的节点状态迁走。不带 `-ConfirmPath` 时，非交互运行不修改 PATH，安装器输出的 `pathUpdated` 为 `false`；交互运行仍会询问。当前用户 PATH 已经包含程序目录、且这次没有确认 PATH 时，更新不改写 PATH。`routequay init-config` 会在操作员配置不存在时创建它，并且只打印路径。`npm run pack:runtime` 把同一份精简包写到 `dist/routequay-runtime-win.zip`，不会创建 GitHub Release。
 
 当前已验证的 Windows 管理端流程依赖可用的 OpenSSH 客户端、配置好的 SSH Host 别名、密钥认证及可信主机密钥记录；远端 Linux 还需通过工具的环境与权限检查。
 
@@ -206,7 +216,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-现阶段优先完成：可审计的 Core-first 公开源码快照、双语文档、可复现安装说明与精简测试流程。Web 管理、其他连接技术和线路评测只是探索方向，**不构成功能承诺**。
+v0.1.0 是首个公开版本，稳定范围仍是 Xray CLI。Web 管理、其他连接技术和线路评测只是探索方向，**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 
@@ -216,4 +226,4 @@ npm run test:safety
 
 ## 📜 许可证
 
-RouteQuay 采用 [MIT License](LICENSE)，Copyright (c) 2026 ForgottenLab。本仓库已公开源码，但尚未创建正式版本 Release 或独立安装包。Xray 本体是采用独立 MPL-2.0 许可证的软件，不受本项目 MIT 许可替代。详见[许可证审阅](docs/LICENSE-REVIEW.md)。
+RouteQuay 采用 [MIT License](LICENSE)，Copyright (c) 2026 ForgottenLab。本仓库公开源码。版本 0.1.0 以 GitHub Release 标签 `v0.1.0` 分发精简 Windows 运行包，不提供独立 EXE。Xray 本体是采用独立 MPL-2.0 许可证的软件，不受本项目 MIT 许可替代。详见[许可证审阅](docs/LICENSE-REVIEW.md)。

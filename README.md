@@ -6,7 +6,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**Release status:** Public early-stage Core-first source snapshot. Versioned installers and GitHub Releases are not yet available.
+**Release status:** The first public version is 0.1.0. Windows install uses the slim runtime zip `routequay-runtime-win.zip` from the GitHub Release tag `v0.1.0`. This is not a 1.0 guarantee. Live coverage remains the limited record in the [testing notes](docs/TESTING.zh-CN.md).
 
 RouteQuay is a lightweight network access and server management toolkit. It is a local-first toolkit for explicit, inspectable network-access and server operations. Its **first supported scope is the Xray CLI**, not a full VPN, overlay network, or web administration platform.
 
@@ -45,11 +45,21 @@ Path A is the `routequay` command. Setup, status, export, pull, add-client, and 
 
 Path B is an optional local skill at `.agents/skills/routequay/SKILL.md`. The CLI never reads it. A local assistant sees it only when the operator opens this repository in an assistant that loads `.agents/skills/`, or copies that directory into the user skill directory on this machine. Until it is loaded, Path A is unchanged. The assistant may run only existing `routequay` commands, and it reports paths, node ids, `inbound-N-client-N` refs, group names, and status or error codes. Do not install, copy, or run this skill on the Xray host.
 
-Host firewall changes are the explicit `routequay harden` command. The skill may run that command and does not invent another path. It does not create, change, or delete cloud security groups. A GitHub Release stays later. Do not install this skill on the Xray host.
+Host firewall changes are the explicit `routequay harden` command. The skill may run that command and does not invent another path. It does not create, change, or delete cloud security groups. The v0.1.0 slim runtime does not include this skill. Do not install this skill on the Xray host.
 
 ## 📦 Installation and prerequisites
 
-Use Node.js 22.19.0 or newer and npm. This snapshot runs TypeScript directly with Node; `build` performs type checking and creates no bundle. From the checkout:
+Node.js 22.19.0 or newer and npm must already be installed. The installer does not install Node.js.
+
+The Windows package for the first public version, 0.1.0, is `routequay-runtime-win.zip` on the GitHub Release tag `v0.1.0`. Unpack it and run this from that directory:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -ConfirmPath
+```
+
+The PowerShell script is `scripts/install.ps1` inside the zip and has to run with the rest of that package. `-ConfirmPath` confirms a current-user PATH change. Omitting it asks first; a non-interactive run that does not confirm leaves PATH unchanged. `-InstallDir` chooses the program directory. `routequay` is the command, and `vpncp` is the compatibility entry for the same program. Program files stay separate from `%USERPROFILE%\.routequay\`. Update and uninstall leave that user configuration in place by default. See [Windows install](docs/INSTALL.md).
+
+From this checkout, Node runs TypeScript directly; `build` performs type checking and creates no bundle:
 
 ```powershell
 npm ci
@@ -58,13 +68,13 @@ npm run check
 .\routequay.cmd --help
 ```
 
-`.\vpncp.cmd` remains available and runs the same program. A current-user install that does not require staying in this checkout is described in [Windows install](docs/INSTALL.md). The official update of an existing Windows install, from the checkout, is:
+`.\vpncp.cmd` remains available and runs the same program. Update an existing install from the newly unpacked runtime or from the checkout:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Action update -Yes
 ```
 
-That command updates program files in the existing destination. It does not delete user configuration, and it does not move node state out of the checkout. Without `-ConfirmPath`, a non-interactive run leaves PATH unchanged and the installer reports `pathUpdated` as `false`; an interactive run still asks. When the current-user PATH already contains the program directory and this run does not confirm PATH, the update leaves PATH unchanged. `routequay init-config` creates the operator config when it is missing and prints only that path. Versioned GitHub Releases are not published yet.
+That command updates program files in the existing destination. It does not delete user configuration, and it does not move node state out of the checkout. Without `-ConfirmPath`, a non-interactive run leaves PATH unchanged and the installer reports `pathUpdated` as `false`; an interactive run still asks. When the current-user PATH already contains the program directory and this run does not confirm PATH, the update leaves PATH unchanged. `routequay init-config` creates the operator config when it is missing and prints only that path. `npm run pack:runtime` writes the same slim package to `dist/routequay-runtime-win.zip` and does not create a GitHub Release.
 
 For the validated Windows-based operator workflow, prerequisites include an available OpenSSH client, a configured SSH host alias, working key-based access and known host-key verification. The remote Linux host must meet the tool's supported environment and privilege checks.
 
@@ -206,7 +216,7 @@ See [Testing notes](docs/TESTING.zh-CN.md) for the evidence boundary. The post-u
 
 ## 🗺️ Roadmap
 
-Current priorities: a verifiably clean core-first source snapshot, bilingual documentation, secure installation instructions, and a small reproducible test workflow. Other connection technologies, web management and route benchmarking are research directions, **not promised features**.
+v0.1.0 is the first public version. The stable scope remains the Xray CLI. Other connection technologies, web management, and route benchmarking are research directions, **not promised features**.
 
 See [Roadmap (简体中文)](docs/ROADMAP.zh-CN.md).
 
@@ -216,4 +226,4 @@ Bug reports, feature ideas, and maintenance tasks can be reported through GitHub
 
 ## 📜 License
 
-RouteQuay is licensed under the [MIT License](LICENSE), Copyright (c) 2026 ForgottenLab. This repository is public; no tagged release or standalone installer is available yet. Xray is separate software under its own MPL-2.0 license and is not relicensed by this project. See [license review](docs/LICENSE-REVIEW.md).
+RouteQuay is licensed under the [MIT License](LICENSE), Copyright (c) 2026 ForgottenLab. This repository is public. Version 0.1.0 distributes a slim Windows runtime on the GitHub Release tag `v0.1.0` and does not provide a standalone executable. Xray is separate software under its own MPL-2.0 license and is not relicensed by this project. See [license review](docs/LICENSE-REVIEW.md).
