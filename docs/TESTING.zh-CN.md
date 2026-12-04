@@ -115,6 +115,10 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 **sing-box 1.14.4。** 官方导出的 JSON 通过 `sing-box check -c`。对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。这是已知的上游限制：官方 sing-box 1.14.4 会从 REALITY ClientHello 中去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。不要为此削弱服务器 REALITY，不要修改 `minClientVer`，也不要向 sing-box JSON 添加非官方字段。
 
+## 入站 SNI 与握手目标
+
+`routequay inbound <node>` 由本地 mock 传输和 `python3` 夹具覆盖，不连接真实 SSH，也不在验收用的 Ubuntu / Debian VPS 上执行。`--plan` 不写远端配置，也不重启服务。非交互且没有 `--apply` 时返回 `INBOUND_APPROVAL_REQUIRED`。`--plan` 与 `--apply` 同时出现时返回 `CONFLICTING_OPTIONS`。主机名和 `host:port` 沿用空机安装的校验。OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查失败时不写入配置。应用只改 `serverNames`（保持恰好一个）以及已经存在的 `target` 或 `dest`。标签不是 `vpncp-reality` 的入站会被拒绝。重启失败时恢复原配置。成功应用后的导出文件使用新的 SNI。终端和 JSON 不包含 UUID、私钥或 `vless://`。这次没有实机复测。
+
 ## 主机加固
 
 `routequay harden <node>` 在本地 mock 和 `python3` 夹具里覆盖，不连接真实 SSH，也不在验收用的 Ubuntu / Debian VPS 上执行。`--plan` 只调用只读检查。非交互且没有 `--apply` 时返回 `HARDEN_APPROVAL_REQUIRED`，测试不会把确认词管道进提示。`--plan` 与 `--apply` 同时出现时返回 `CONFLICTING_OPTIONS`。

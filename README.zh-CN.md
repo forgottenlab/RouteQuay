@@ -141,6 +141,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 
 `routequay add-client <node>` 在已经接管的节点上为一个人或一台设备追加客户端。入站继续共用端口和 REALITY 参数。新客户端是一条新记录，之后用 `inbound-N-client-N` 选择。已有客户端的标识保持不变。这条命令不轮换私钥、shortId、服务器名或端口，也不修改 `minClientVer`。`--plan` 只读。非交互执行必须带 `--apply`。`--name` 是写到服务器上的 email，省略时为 `client-N`。`--owner` 和 `--remark` 只作为本地标注，不上传，也不出现在终端输出里。确认执行后会重启 xray，并把这个新客户端的五种文件写到私有数据目录。人类可读输出和 `--json` 只打印路径。远端回滚没有完成时，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。
 
+`routequay inbound <node>` 在 RouteQuay 首装入站（标签 `vpncp-reality`）上修改 REALITY 的 SNI 和握手目标。`--server-name` 替换唯一的 `serverNames`。`--reality-target` 写入该配置已经使用的键：首装写入 `target`，接管文件里如果仍是 `dest` 就写 `dest`。这两个参数至少给出一个。`--plan` 只读。`--plan` 与 `--apply` 不能同时使用。非交互或 `--json` 必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验。应用时还会做 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查，失败则不改文件。成功应用会重启 xray，并带回该入站上的每个客户端，使本机导出与新的 SNI 一致。重启失败则恢复刚才的配置，不改写这些本地文件。计划里会写明这次自动带回。终端只打印路径。监听地址、监听端口、私钥、shortId、flow、客户端标识和 `minClientVer` 保持不变。其它标签的入站会被拒绝。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`。监听端口不变，因此也不更新主机防火墙或云安全组。这是当前 main 上的可选变更，不是 1.0 支持范围扩大，也没有新的实机复测。期望的配置已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。
+
 `routequay group <node>` 把已经签发的客户端归到本机分组。分组名由操作员自己决定，例如 self 或 friend-a；程序不内置家人、同学或朋友这类分类。成员只写 `inbound-N-client-N`。文件是当前数据根下的 `local/private/cli-nodes/<node>/groups.local.json`，形状见 [examples/client-groups.example.json](examples/client-groups.example.json)。它和 `clients.local.json` 一样只留在本机：不上传，不出现在服务器配置里，也不执行流量、到期、启停或远程删除。`remove` 只删除这条本地分组。文件不存在表示还没有分组；文件残缺时命令失败，代码是 `GROUP_STORE_INVALID`，并且不改写该文件、也不改远程客户端。`status` 列出分组名和成员 ref。`export` 与 `pull` 可以加 `--group <name>`，为每个成员分别写入现行文件，仍然只打印路径。这不是分组订阅地址，也不会把多个客户端合成一个公开文件。`--owner` 和 `--remark` 继续只写在 `clients.local.json`，终端不打印。
 
 `routequay pull <node>` 复用上述导出器，把五种现行文件写进当前数据根下的 `local/private/cli-nodes/<node>/`：`<ref>.vless.txt`、`<ref>.vless.png`、`<ref>.mihomo-provider.yaml`、`<ref>.mihomo-profile.yaml`、`<ref>.sing-box.json`。多于一个客户端时加上 `--client <ref>`。`--out` 必须是已经存在的目录。成功的首次安装，以及接管时本地状态发生变化，会自动写下同样的五个文件。多个客户端时自动带回不会猜测客户端：接管可以完成，带回失败并返回 `CLIENT_SELECTION_REQUIRED`，此时再执行 `pull --client <ref>`。本地状态没有变化的接管不重写这五个文件。默认的人类可读输出和 `--json` 只打印目标目录和路径，不打印 URI、UUID、密钥或 shortId。`status`、`export` 和 `pull` 使用同一套 `inbound-N-client-N` 引用。
@@ -224,7 +226,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。**后续工作**（不在 v0.1.0）包括在已接管节点上修改 REALITY 的 SNI/目标（以及日后单独考虑的端口）；当前没有 `routequay inbound` 一类命令。协议选择与 Hysteria2 属于未承诺的探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
+**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。**后续的可选变更**已在当前 main 提供 `routequay inbound`：它只修改标签为 `vpncp-reality` 的首装入站的 REALITY SNI 和握手目标，不改监听端口、密钥、shortId、flow 或 `minClientVer`，也不更新防火墙或云安全组。这不是 1.0 支持范围扩大，也没有新的实机复测。监听端口变更、协议选择与 Hysteria2 仍属未承诺探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 

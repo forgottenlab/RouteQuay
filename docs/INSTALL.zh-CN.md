@@ -77,6 +77,14 @@ routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com
 
 `setup` **不**修改主机防火墙、SSH 配置或云安全组。安装完成后请自行核对主机防火墙与云规则；若要主机加固，另执行 `routequay harden --plan`。完整说明见 `routequay setup --help`。
 
+## 修改已接管首装入站的 SNI（`inbound`）
+
+`routequay inbound <node>` 是另一条命令，用于已经接管的节点。它只更新 RouteQuay 首装入站（标签 `vpncp-reality`）的 `serverNames`（保持恰好一个）和 REALITY 握手目标。配置里如果写的是 `dest`，就改 `dest`。`--plan` 只读。非交互执行必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验；应用前还要通过 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查。成功应用后会重启 xray，并带回该入站上的每个客户端。终端只打印路径。监听端口、密钥、shortId、flow 和 `minClientVer` 保持不变。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`。监听端口不变，因此主机防火墙和云安全组仍由操作员自己核对。这是可选变更，不扩大 v0.1.0 的实机记录，也还没有实机复测。
+
+```powershell
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+```
+
 ## 使用命令
 
 修改 PATH 后请打开新的终端：
@@ -87,6 +95,7 @@ routequay setup example-node --plan
 routequay harden example-node --plan
 routequay status example-node
 routequay add-client example-node --plan
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
 routequay group example-node create self
 routequay group example-node add-member self --client inbound-1-client-1
 routequay pull example-node

@@ -7,6 +7,7 @@ import { InstallLayoutError, resolveStateRoot } from '../../../packages/core/src
 import { applyOperatorSshAlias, initOperatorConfig, operatorConfigPath, operatorSshFiles, readOperatorConfig } from '../../../packages/core/src/operator-config.ts';
 import { isExportFormat } from '../../../packages/exporters/src/client-connection.ts';
 import { createInstallTransport, runSetup, type SetupOptions } from '../../../packages/core/src/xray-install.ts';
+import { realityServerNameCode, realityTargetCode } from '../../../packages/core/src/xray-inbound.ts';
 import { canonicalCidr, HardenApplyError, mergeCidrs, runHarden, type HardenCommand } from '../../../packages/core/src/host-harden.ts';
 import { operatorAllowCidrs } from '../../../packages/core/src/operator-config.ts';
 import { createInterface } from 'node:readline/promises';
@@ -22,6 +23,7 @@ export const help = `routequay — 通过 OpenSSH 接管现有 Xray
   routequay export <node> --to v2rayn|vless-qr|mihomo-provider|mihomo-profile|sing-box [--client <ref> | --group <name>] [--out <path>] [--json]
   routequay pull <node> [--ssh <Host>] [--client <ref> | --group <name>] [--out <目录>] [--json]
   routequay add-client <node> [--ssh <Host>] [--inbound inbound-N] [--name <email>] [--owner <标签>] [--remark <备注>] [--plan | --apply] [--json]
+  routequay inbound <node> [--ssh <Host>] [--inbound inbound-N] [--server-name <SNI>] [--reality-target <host:port>] [--plan | --apply] [--json]
   routequay group <node> list [--json]
   routequay group <node> create <name> [--json]
   routequay group <node> rename <name> <new-name> [--json]
@@ -61,6 +63,11 @@ add-client 在已经接管的节点上追加一个人或一台设备。同一个
 只有一个受支持的入站时可以省略 --inbound。有多个入站时必须写 status 同一套编号里的 inbound-N。--name 是写入服务器的 email，省略时使用 client-N。--owner 和 --remark 只写在本地元数据里，不上传，也不出现在终端输出。
 --plan 只读，不重启服务，也不写文件。非交互执行必须带 --apply；交互执行会确认一次。确认后重启 xray，并在私有目录写下这个新客户端的五种现行文件。终端只打印路径。
 追加之后节点上会有多个客户端。之后的 pull 和 export 必须显式带上 --client inbound-N-client-N，或带上 --group。status 仍列出这些 ref，并列出本机分组。
+inbound 在已经接管的首装入站上修改 REALITY 的 SNI 和握手目标。只接受标签 vpncp-reality；其它入站会拒绝。只有一个这样的入站时可以省略 --inbound。--server-name 写入唯一的 serverNames。--reality-target 写入该入站已经使用的 target 或 dest；首装配置使用 target。至少给出其中一个。不接受原始 JSON，也不改监听地址、监听端口、私钥、shortId、flow、客户端 UUID 或 minClientVer。
+--plan 只读。--plan 与 --apply 不能同时使用。交互终端确认一次；非交互或 --json 必须带 --apply。
+执行前用与空机安装相同的主机名和 host:port 规则校验，并在写入前用 OpenSSL 检查 TLS 1.3、证书主机名和 ALPN h2。检查失败则不写入。
+确认后的应用会重启 xray；若重启失败则回滚配置。成功后自动带回该入站上每个客户端的现行文件，终端只打印路径。
+不调用 harden，也不修改防火墙或云安全组。setup 和 add-client 仍然不会在已有节点上修改这些字段。期望的配置已经在服务器上时，之后的 --apply 只补写本地文件，计划动作是 finish-inbound。不要手工删除入站变更 journal。
 group 只在本机维护分组，文件是私有数据目录下的 local/private/cli-nodes/<node>/groups.local.json。分组名由操作员自己决定，例如 self 或 friend-a。程序不内置家人、同学或朋友这类分类。成员只写 status 使用的 inbound-N-client-N。添加成员时对照本机已接管状态里的 ref，不连接服务器。分组不上传，也不执行流量、到期、启停或远程删除。remove 只删除这条本地分组，不删除远程客户端，也不改 UUID。文件不存在表示还没有分组。文件残缺、字段多余或无法解析时命令失败，代码是 GROUP_STORE_INVALID，并且不改写该文件。终端和 --json 只打印分组名、ref 和文件路径。
 status 列出每个分组的名字和成员 ref。export 与 pull 加上 --group <name> 时，为该分组里的每个成员分别写入现行文件，仍然只打印路径。这不会生成分组订阅地址，也不会把多个客户端合成一个公开文件。--group 与 --client 不能同时使用。带 --group 时，export 的 --out 必须是已经存在的目录。
 --to v2rayn 写 VLESS URI（.vless.txt）。--to vless-qr 离线生成同一条 URI 的 PNG 二维码（.vless.png）。
@@ -70,7 +77,7 @@ mihomo YAML 的 reality-opts 写入 support-x25519mlkem768；已在 Mihomo 1.19.
 sing-box 的 reality 只写官方字段 enabled、public_key、short_id，并启用 utls 指纹 chrome。network 为 tcp。packet_encoding 写空字符串，因为 sing-box 1.14.4 省略该字段时会启用 xudp。
 sing-box 没有与 support-x25519mlkem768 对应的官方字段，也不写 curve_preferences。官方稳定版 1.14.4 在 REALITY 客户端代码里去掉 X25519MLKEM768；这不是配置项。未做 sing-box 握手验证。
 默认 chrome 指纹。服务器 network 为 raw 时仍导出 tcp。Mihomo 不写 udp 与 packet-encoding。
-setup、status、endpoint、pull 与 add-client 不修改防火墙或 SSH 配置。
+setup、status、endpoint、pull、add-client 与 inbound 不修改防火墙或 SSH 配置。
 harden 是单独的主机加固命令。--plan 只读。非交互或 --json 必须带 --apply 才会改主机。不能同时使用 --plan 和 --apply。
 默认只做三件事：按来源限制的主机防火墙（优先 nftables；仅当 ufw 或 firewalld 已经是活动防火墙时才改用它）、SSH 仅密钥，以及 Xray 的 systemd 沙箱。
 不安装、不启用 unattended-upgrades、logrotate、Lynis、vnStat、sysstat、mtr、iperf3 或 Fail2ban。SSH 已按来源限制时不启用 Fail2ban。
@@ -85,7 +92,7 @@ pull 的 --out 必须是已经存在的目录，命令会把它收紧为仅当�
 `;
 export function parseArguments(args: string[]): SetupOptions {
   const [command, nodeId, ...flags] = args;
-  if (!['setup', 'status', 'export', 'endpoint', 'pull', 'add-client'].includes(command) || !nodeId || nodeId.startsWith('-')) throw new AdoptionError('USAGE');
+  if (!['setup', 'status', 'export', 'endpoint', 'pull', 'add-client', 'inbound'].includes(command) || !nodeId || nodeId.startsWith('-')) throw new AdoptionError('USAGE');
   const options: SetupOptions = { command: command as AdoptionOptions['command'], nodeId, to: 'v2rayn' };
   const seen = new Set<string>();
   for (let i = 0; i < flags.length; i++) {
@@ -98,14 +105,14 @@ export function parseArguments(args: string[]): SetupOptions {
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
       options.dataDir = value;
     }
-    else if (flag === '--plan' && (command === 'setup' || command === 'add-client')) options.plan = true;
-    else if (flag === '--apply' && (command === 'setup' || command === 'add-client')) options.apply = true;
+    else if (flag === '--plan' && (command === 'setup' || command === 'add-client' || command === 'inbound')) options.plan = true;
+    else if (flag === '--apply' && (command === 'setup' || command === 'add-client' || command === 'inbound')) options.apply = true;
     else if (flag === '--host' && command === 'endpoint') {
       const value = flags[++i];
       if (!value || !/^[a-zA-Z0-9][a-zA-Z0-9.:_-]*$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
       options.expectedHost = value;
     }
-    else if (['--port', '--client-name', '--server-name', '--reality-target', '--version', '--ready-timeout'].includes(flag)) {
+    else if (['--port', '--client-name', '--version', '--ready-timeout'].includes(flag)) {
       if (command !== 'setup') throw new AdoptionError('OPTION_NOT_APPLICABLE');
       const value = flags[++i];
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
@@ -115,21 +122,31 @@ export function parseArguments(args: string[]): SetupOptions {
         else options.readyTimeout = Number(value);
       }
       if (flag === '--client-name') options.clientName = value;
-      if (flag === '--server-name') options.serverName = value;
-      if (flag === '--reality-target') options.realityTarget = value;
       if (flag === '--version') options.version = value;
     }
-    else if (['--name', '--owner', '--remark', '--inbound'].includes(flag)) {
+    else if (flag === '--server-name' || flag === '--reality-target') {
+      if (command !== 'setup' && command !== 'inbound') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      if (flag === '--server-name') options.serverName = value;
+      if (flag === '--reality-target') options.realityTarget = value;
+    }
+    else if (flag === '--inbound') {
+      if (command !== 'add-client' && command !== 'inbound') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      if (!/^inbound-[1-9]\d*$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
+      options.inbound = value;
+    }
+    else if (['--name', '--owner', '--remark'].includes(flag)) {
       if (command !== 'add-client') throw new AdoptionError('OPTION_NOT_APPLICABLE');
       const value = flags[++i];
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
       if (flag === '--name' && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
-      if (flag === '--inbound' && !/^inbound-[1-9]\d*$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
       if ((flag === '--owner' || flag === '--remark') && !isLocalLabel(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
       if (flag === '--name') options.name = value;
       if (flag === '--owner') options.ownerLabel = value;
       if (flag === '--remark') options.remark = value;
-      if (flag === '--inbound') options.inbound = value;
     }
     else if (['--ssh', '--out', '--client', '--to', '--group'].includes(flag)) {
       const value = flags[++i];
@@ -149,6 +166,7 @@ export function parseArguments(args: string[]): SetupOptions {
   if (command === 'export' ? !isExportFormat(options.to) : options.to !== 'v2rayn') throw new AdoptionError('EXPORT_FORMAT_UNSUPPORTED');
   if (options.plan && options.apply) throw new AdoptionError('CONFLICTING_OPTIONS');
   if (options.client && options.group) throw new AdoptionError('CONFLICTING_OPTIONS');
+  if (command === 'inbound' && !options.serverName && !options.realityTarget) throw new AdoptionError('INBOUND_CHANGE_REQUIRED');
   return options;
 }
 export function parseHardenArguments(args: string[]): HardenCommand {
@@ -242,6 +260,18 @@ export async function runAddClient(options: SetupOptions, root: string, transpor
   }
   return runAdoption({ ...options, apply: true, plan: false }, root, transport);
 }
+export async function runInbound(options: SetupOptions, root: string, transport: AdoptionTransport,
+  confirm?: (preview: AdoptionResult) => Promise<boolean>): Promise<AdoptionResult> {
+  if (options.serverName && realityServerNameCode(options.serverName)) throw new AdoptionError('REALITY_TARGET_INVALID', 3);
+  if (options.realityTarget && realityTargetCode(options.realityTarget)) throw new AdoptionError('REALITY_TARGET_INVALID', 3);
+  if (options.plan) return runAdoption({ ...options, command: 'inbound', apply: false }, root, transport);
+  if (!options.apply) {
+    const preview = runAdoption({ ...options, command: 'inbound', plan: true, apply: false }, root, transport);
+    if (preview.status !== 'planned') return preview;
+    if (!confirm || !await confirm(preview)) throw new AdoptionError('INBOUND_APPROVAL_REQUIRED');
+  }
+  return runAdoption({ ...options, command: 'inbound', apply: true, plan: false }, root, transport);
+}
 export function renderHumanResult(result: AdoptionResult): string {
   const lines = [
     `${result.nodeId} · ${result.status}`,
@@ -250,6 +280,10 @@ export function renderHumanResult(result: AdoptionResult): string {
     `客户端 ${(result.clients as string[]).join(', ') || '无'}`
   ];
   appendGroupLines(lines, result);
+  if (result.plan && typeof result.plan === 'object' && 'autoPullNote' in result.plan
+      && typeof (result.plan as { autoPullNote?: unknown }).autoPullNote === 'string') {
+    lines.push((result.plan as { autoPullNote: string }).autoPullNote);
+  }
   if ('plan' in result) lines.push(JSON.stringify(result.plan, null, 2));
   if ('networkStatus' in result) lines.push(`网络验证 ${result.networkStatus}`);
   const outputFiles = Array.isArray(result.outputFiles) ? result.outputFiles : [];
@@ -334,6 +368,15 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
     const sshFiles = operatorSshFiles(config, command.nodeId);
     const root = resolveStateRoot(programRoot, { dataDir: command.dataDir, configuredDataDir: config?.dataDir, env });
     const transport = createOpenSshTransport(sshFiles);
+    const confirmInbound = process.stdin.isTTY && !options.json && !options.plan && !options.apply ? async (preview: AdoptionResult) => {
+      const plan = preview.plan && typeof preview.plan === 'object' ? preview.plan as { inbound?: string; autoPullNote?: string } : {};
+      console.log(`将更新 ${plan.inbound ?? ''} 的 REALITY SNI 与握手目标。`);
+      console.log('私钥、shortId、客户端 UUID、flow、监听地址和监听端口保持不变，不修改 minClientVer。');
+      if (plan.autoPullNote) console.log(plan.autoPullNote);
+      const prompt = createInterface({ input: process.stdin, output: process.stdout });
+      try { return /^y(?:es)?$/i.test((await prompt.question('执行此入站计划？[y/N] ')).trim()); }
+      finally { prompt.close(); }
+    } : undefined;
     const confirmAddClient = process.stdin.isTTY && !options.json && !options.plan && !options.apply ? async (preview: AdoptionResult) => {
       const plan = preview.plan && typeof preview.plan === 'object' ? preview.plan as { action?: string; inbound?: string; client?: string } : {};
       if (plan.action === 'finish-client') console.log(`上次追加的客户端 ${plan.client ?? ''} 已在服务器上。确认后只补写本地文件，不再新增 UUID。`);
@@ -353,12 +396,14 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
         const prompt = createInterface({ input: process.stdin, output: process.stdout });
         try { return /^y(?:es)?$/i.test((await prompt.question('执行此安装计划？[y/N] ')).trim()); }
         finally { prompt.close(); }
-      } : undefined) : command.command === 'add-client' ? await runAddClient(command, root, transport, confirmAddClient)
+      }       : undefined) : command.command === 'add-client' ? await runAddClient(command, root, transport, confirmAddClient)
+      : command.command === 'inbound' ? await runInbound(command, root, transport, confirmInbound)
       : runAdoption(command, root, transport);
     if (command.json) console.log(JSON.stringify(result));
     else console.log(renderHumanResult(result));
     return result.code ? (['unknown', 'failed-restored', 'rollback-failed', 'installed-local-state-incomplete',
-      'adopted-local-handoff-failed', 'client-added-local-handoff-failed', 'completed-cleanup-failed', 'cleanup-failed'].includes(result.status) ? 4 : 2) : 0;
+      'adopted-local-handoff-failed', 'client-added-local-handoff-failed', 'inbound-updated-local-handoff-failed',
+      'completed-cleanup-failed', 'cleanup-failed'].includes(result.status) ? 4 : 2) : 0;
   } catch (error) {
     if (error instanceof HardenApplyError) {
       const { status, changed, code, blockers, rollback } = error;

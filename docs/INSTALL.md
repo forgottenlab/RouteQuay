@@ -77,6 +77,14 @@ routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com
 
 `setup` does **not** change the host firewall, SSH configuration, or cloud security groups. After install, check the host firewall and your cloud rules, or run `routequay harden --plan` when host hardening is intended. Full behavior is in `routequay setup --help`.
 
+## Change SNI on a managed first-install inbound (`inbound`)
+
+`routequay inbound <node>` is a separate command for a node that is already managed. It updates `serverNames` (exactly one) and the REALITY handshake target on the inbound RouteQuay created at first install (`tag` `vpncp-reality`). A config that still stores that target as `dest` is updated on `dest`. `--plan` is read-only. Non-interactive use needs `--apply`. The clean-host hostname and `host:port` checks run again, and apply also requires the OpenSSL TLS 1.3, certificate hostname, and ALPN h2 check. After a successful apply, xray restarts and every client on that inbound is pulled. The terminal prints paths only. Listen port, keys, shortIds, flow, and `minClientVer` stay as they are. `setup` and `add-client` still do not change these fields on an existing node. `harden` is not invoked. Because the listen port stays the same, firewall rules and cloud security groups are left to the operator. This command is opt-in. It does not expand the v0.1.0 support record, and it has no live retest yet.
+
+```powershell
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+```
+
 ## Use the command
 
 Open a new terminal after PATH is changed:
@@ -87,6 +95,7 @@ routequay setup example-node --plan
 routequay harden example-node --plan
 routequay status example-node
 routequay add-client example-node --plan
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
 routequay group example-node create self
 routequay group example-node add-member self --client inbound-1-client-1
 routequay pull example-node

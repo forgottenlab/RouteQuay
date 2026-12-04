@@ -1,8 +1,8 @@
 ---
 name: routequay
 description: >-
-  用本机的 routequay 命令查看节点、把官方客户端文件带回本地路径、追加一个人或一台设备、导出一种文件、整理本机分组，或查看/执行主机加固计划。
-  Use when the operator asks to check a node, bring official client files back as local paths, append one person or device, export one file, organize local groups, or plan/apply the host hardening pack.
+  用本机的 routequay 命令查看节点、把官方客户端文件带回本地路径、追加一个人或一台设备、导出一种文件、整理本机分组、查看/执行主机加固计划，或修改已接管首装入站的 REALITY SNI 与握手目标。
+  Use when the operator asks to check a node, bring official client files back as local paths, append one person or device, export one file, organize local groups, plan/apply the host hardening pack, or change REALITY SNI and handshake target on a managed first-install inbound.
   Drive only the existing CLI. Do not print secret material, and do not install anything on the remote host.
 ---
 
@@ -24,6 +24,7 @@ Path A 是产品。不加载本技能时，`routequay` 仍然完整可用。本�
 - 整理本机分组
 - 导出一种现行文件，或执行帮助里已经列出的其他命令
 - 查看或执行主机加固计划
+- 修改已接管首装入站的 REALITY SNI 或握手目标
 
 ## 只汇报这些
 
@@ -44,11 +45,11 @@ Path A 是产品。不加载本技能时，`routequay` 仍然完整可用。本�
 - 绝不发明托管订阅 URL、第二套配置 API 或远程管理器。
 - 不读取、不引用活动的 `config.json`，也不读取私有数据文件。使用 CLI。这包括用户数据目录里的 `config.json`，以及 `local/private/cli-nodes/<node>/` 下的 `state.local.json`、`clients.local.json`、`groups.local.json` 和现行导出文件。不要打开 CLI 打印出的文件。
 - 会改状态的动作必须走 CLI 自己的确认、`--plan` 和 `--apply`。不要绕过，也不要另做一条静默应用路径。不要把确认词管道进提示。不要同时传入 `--plan` 和 `--apply`。
-- 不削弱 REALITY，不修改 `minClientVer`，不轮换私钥、shortId、服务器名或端口。
+- 不削弱 REALITY，不修改 `minClientVer`，不轮换私钥、shortId 或监听端口。服务器名和 REALITY 握手目标只通过 `inbound` 修改，并且只作用于标签 `vpncp-reality` 的首装入站。`setup` 和 `add-client` 仍不修改这些字段。
 
 不要把密钥路径或 SSH 配置文件路径传给 `ssh`。`--ssh` 只接受操作员已经配好的 Host 别名。用不到的路径不要加，也不要写占位路径。
 
-`setup`、`add-client` 和 `harden` 在非交互，或带了 `--json` 时，没有 `--apply` 不会自己执行。返回 `INSTALL_APPROVAL_REQUIRED`、`CLIENT_APPROVAL_REQUIRED` 或 `HARDEN_APPROVAL_REQUIRED` 就停下来汇报代码。不要改用管道，不要手改配置，不要发明另一个开关。操作员没有明确要求执行时，只用 `--plan`。交互终端不带这两个参数时，由 CLI 自己询问一次，不要替操作员回答。
+`setup`、`add-client`、`inbound` 和 `harden` 在非交互，或带了 `--json` 时，没有 `--apply` 不会自己执行。返回 `INSTALL_APPROVAL_REQUIRED`、`CLIENT_APPROVAL_REQUIRED`、`INBOUND_APPROVAL_REQUIRED` 或 `HARDEN_APPROVAL_REQUIRED` 就停下来汇报代码。不要改用管道，不要手改配置，不要发明另一个开关。操作员没有明确要求执行时，只用 `--plan`。交互终端不带这两个参数时，由 CLI 自己询问一次，不要替操作员回答。
 
 分组命令没有 `--plan` 和 `--apply`。不要给它们加上这两个参数。只有操作员点名要创建、改名、删除或调整成员时才运行对应子命令。`remove` 只删除这条本地分组，不删除远程客户端。
 
@@ -61,7 +62,7 @@ Path A 是产品。不加载本技能时，`routequay` 仍然完整可用。本�
 `example-node` 是操作员自己的 SSH 主机别名，不是预设服务器。省略 `--out` 时，文件写到当前私有数据目录；CLI 会打印路径。操作员没有指定目录时，不要另选一个目录。带 `--out` 时，那个目录必须已经存在。
 
 ```text
-allowed-commands: setup status endpoint export pull add-client group init-config harden
+allowed-commands: setup status endpoint export pull add-client group init-config harden inbound
 routequay status example-node
 routequay pull example-node --client inbound-1-client-1
 routequay pull example-node --group self
@@ -82,6 +83,8 @@ routequay setup example-node --plan
 routequay setup example-node --apply
 routequay harden example-node --plan
 routequay harden example-node --apply
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+routequay inbound example-node --apply --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
 routequay init-config
 ```
 
@@ -89,7 +92,9 @@ routequay init-config
 
 `pull` 写五种现行文件，只打印目录和路径。`export` 只写一种。`--to` 只能是 `v2rayn`、`vless-qr`、`mihomo-provider`、`mihomo-profile`、`sing-box`。多于一个客户端时必须带 `--client` 或 `--group`，不要猜测。两者不能同时使用。带 `--group` 时，`export` 的 `--out` 必须是已经存在的目录。内容不同时 `export` 返回 `OUTPUT_EXISTS`，不要删掉已有文件再重试。多个客户端却没选择时，带回失败的代码是 `CLIENT_SELECTION_REQUIRED`，再按操作员给出的 ref 或分组名执行。
 
-`add-client` 在已经接管的节点上追加一个人或一台设备。只有一个受支持的入站时可以省略 `--inbound`。多个入站时使用 `inbound-N`。`--name` 是服务器上的 email。`--owner` 和 `--remark` 只留在本机，CLI 不打印它们，不要从磁盘读回来。
+`add-client` 在已经接管的节点上追加一个人或一台设备。只有一个受支持的入站时可以省略 `--inbound`。多个入站时使用 `inbound-N`。`--name` 是服务器上的 email。`--owner` 和 `--remark` 只留在本机，CLI 不打印它们，不要从磁盘读回来。`add-client` 不修改 SNI、握手目标、私钥、shortId、端口或 `minClientVer`。
+
+`inbound` 只修改已经接管的首装入站，标签必须是 `vpncp-reality`。`--server-name` 改唯一的 serverNames，`--reality-target` 改该配置里已经存在的 `target` 或 `dest`。至少给出其中一个。`--plan` 只读。非交互或 `--json` 必须带 `--apply`。检查失败或操作员没有确认时不要改用其它办法写入。成功应用后命令会重启 xray，并自动带回该入站上每个客户端的现行文件；终端只打印路径。不要手改那些文件。这条命令不改监听端口，不调用 `harden`，也不修改防火墙或云安全组。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。
 
 `group` 不连接服务器。分组名由操作员决定。文件残缺时代码是 `GROUP_STORE_INVALID`，不要手改那个文件。
 
@@ -101,6 +106,6 @@ routequay init-config
 
 ## 还没有的命令
 
-没有单独的云安全组命令。不要创建、覆盖或删除安全组规则，也不要假装 `harden` 会做这件事。
+没有单独的云安全组命令。不要创建、覆盖或删除安全组规则，也不要假装 `harden` 或 `inbound` 会做这件事。`inbound` 不改监听端口。
 
 不要从本技能创建 GitHub Release、关闭 Issue、新增 CI，或做 Web 管理界面。不要另做一套连通性测试。操作员要求的那一条 CLI 命令就是全部动作。
