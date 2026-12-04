@@ -2,7 +2,7 @@
 
 [English README](../README.md) | [简体中文 README](../README.zh-CN.md) | [使用后自检](CHECKLIST.zh-CN.md)
 
-本页说明当前已掌握的测试证据与首次公开前仍需执行的验证。它不是自动生成的 CI 状态报告。
+本页汇总当前测试证据，并标明后续发布前需要复验的项目。
 
 ## 测试范围
 

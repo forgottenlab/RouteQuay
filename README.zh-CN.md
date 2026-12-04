@@ -5,6 +5,8 @@
 <p align="center">🌐 <a href="README.md">English</a> · <strong>简体中文</strong></p>
 
 <p align="center">
+  <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-5.9.3%20dev-3178c6?style=flat-square&amp;labelColor=555555&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 5.9.3 开发依赖"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.19.0-3e7535?style=flat-square&amp;labelColor=555555" alt="package engines 声明的 Node.js 最低版本 22.19.0"></a>
   <a href="https://github.com/forgottenlab/RouteQuay/actions/workflows/linux-check.yml"><img src="https://img.shields.io/github/actions/workflow/status/forgottenlab/RouteQuay/linux-check.yml?branch=main&amp;style=flat-square&amp;label=Linux%20check" alt="Linux check 工作流状态"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-456e91?style=flat-square&amp;labelColor=555555" alt="MIT 许可证"></a>
 </p>

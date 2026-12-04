@@ -5,6 +5,8 @@
 <p align="center">🌐 <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
+  <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-5.9.3%20dev-3178c6?style=flat-square&amp;labelColor=555555&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 5.9.3 development dependency"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.19.0-3e7535?style=flat-square&amp;labelColor=555555" alt="Node.js 22.19.0 minimum in package engines"></a>
   <a href="https://github.com/forgottenlab/RouteQuay/actions/workflows/linux-check.yml"><img src="https://img.shields.io/github/actions/workflow/status/forgottenlab/RouteQuay/linux-check.yml?branch=main&amp;style=flat-square&amp;label=Linux%20check" alt="Linux check workflow status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-456e91?style=flat-square&amp;labelColor=555555" alt="MIT license"></a>
 </p>
