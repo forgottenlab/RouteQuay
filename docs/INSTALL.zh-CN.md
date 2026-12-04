@@ -79,7 +79,7 @@ routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com
 
 ## 修改已接管首装入站的 SNI（`inbound`）
 
-`routequay inbound <node>` 是另一条命令，用于已经接管的节点。它只更新 RouteQuay 首装入站（标签 `vpncp-reality`）的 `serverNames`（保持恰好一个）和 REALITY 握手目标。配置里如果写的是 `dest`，就改 `dest`。`--plan` 只读。非交互执行必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验；应用前还要通过 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查。成功应用后会重启 xray，并带回该入站上的每个客户端。终端只打印路径。监听端口、密钥、shortId、flow 和 `minClientVer` 保持不变。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`。监听端口不变，因此主机防火墙和云安全组仍由操作员自己核对。这是可选变更，不扩大 v0.1.0 的实机记录，也还没有实机复测。
+`routequay inbound <node>` 是另一条命令，用于已经接管的节点。它只更新 RouteQuay 首装入站（标签 `vpncp-reality`）的 `serverNames`（保持恰好一个）和 REALITY 握手目标。配置里如果写的是 `dest`，就改 `dest`。`--plan` 只读。`--plan` 与 `--apply` 不能同时使用。非交互或 `--json` 必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验；应用前还要通过 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查，失败则不改文件。成功应用后会重启 xray，并带回该入站上的每个客户端。重启失败则恢复刚才的配置，不改写这些本地文件。终端只打印路径。监听地址、监听端口、密钥、shortId、flow 和 `minClientVer` 保持不变。其它标签会被拒绝。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`。监听端口不变，因此主机防火墙和云安全组仍由操作员自己核对。期望的身份已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。2026-12-04（Asia/Shanghai），操作员助手在单独的沙箱工作区运行本 PR 的 CLI `61187b0`，`--data-dir` 指向已有检出节点状态，经真实 SSH 到达已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点。没有使用官方安装路径。相同身份的 `--plan` 为 `unchanged`。授权应用到 `www.microsoft.com:443`，再恢复到 `www.cloudflare.com:443`，两台都返回 `inbound-updated`，服务 `active`，`diskMatchesRunning=true`，自动带回为每个客户端写出五种文件。没有客户端握手。实机没有执行 `finish-inbound`、重启失败回滚或失败的 TLS 预检。记录见[测试说明](TESTING.zh-CN.md)。
 
 ```powershell
 routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443

@@ -11,6 +11,7 @@
 - 2026-11-23 复测了 FlClash 0.9.4 对官方 profile 的文件导入（两台验收节点的延迟测试成功）、Shadowrocket 的导入，以及 sing-box 1.14.4 对 Xray 26.11.9 的 REALITY 握手。结果与边界见下文同名小节，不扩大发行版范围，也不改写更早的安装验收。
 - 2026-11-28（Asia/Shanghai，13:18–13:19）：检出目录中的 CLI 在一台 Debian 测试节点上执行 `add-client --apply`，退出码 0，结果为 `client-added`。官方路径上的 `add-client` 没有重测，Ubuntu 没有执行，本机分组也没有在真实 SSH 主机上执行。
 - 2026-11-30：同一类检出 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，结果为 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过，已有客户端经出口自检返回 `204`。Ubuntu 的 `harden --apply` 尚未执行。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
+- 2026-12-04（Asia/Shanghai）：操作员助手用本 PR 的 CLI（`61187b0`），从单独的沙箱工作区运行，`--data-dir` 指向已有检出节点状态，对已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点执行了 `inbound` 的只读 `--plan`、授权 `--apply`（先到 `www.microsoft.com:443`，再回到 `www.cloudflare.com:443`）和随后的 `status`。这不是 GitHub Actions 的 Linux check，也不是本地夹具。官方安装路径没有使用。没有客户端握手。详见下文「2026-12-04 `inbound` 实机 SSH」。
 - Debian 曾出现旧公网 IP 的特定连接路径问题。通过合法更换公网 IP 并进行 SSH 主机身份验证后，完成端到端代理验证。旧 IP 的最终丢包位置及根因未被证明。
 - 新增 endpoint 更新、安全 journal 校验、并发 export 与节点锁清理逻辑完成本地测试和针对性独立复审。
 - 操作员配置里的 `ssh.configPath`（`ssh -F`）和节点 `identityFile`（`ssh -i` 与 `IdentitiesOnly=yes`）由本地参数测试覆盖。这些测试不启动 ssh，不读取私钥字节，也不连接远程主机。配置文件或密钥路径缺失、是符号链接、为空、过大，或在 POSIX 上对组/其他用户可读时，在启动 ssh 之前失败，输出只有错误码。模板本身不包含这两项路径，避免 `init-config` 把示例路径传给 ssh。另有一次实机 `status` 省略 `identityFile`，由 OpenSSH 默认密钥或 ssh-agent 完成认证并成功。那次是真实 SSH，不能由本项本地参数测试代替。见下文 2026-11-28 至 2026-11-30 的记录。
@@ -117,7 +118,37 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 ## 入站 SNI 与握手目标
 
-`routequay inbound <node>` 由本地 mock 传输和 `python3` 夹具覆盖，不连接真实 SSH，也不在验收用的 Ubuntu / Debian VPS 上执行。`--plan` 不写远端配置，也不重启服务。非交互且没有 `--apply` 时返回 `INBOUND_APPROVAL_REQUIRED`。`--plan` 与 `--apply` 同时出现时返回 `CONFLICTING_OPTIONS`。主机名和 `host:port` 沿用空机安装的校验。OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查失败时不写入配置。应用只改 `serverNames`（保持恰好一个）以及已经存在的 `target` 或 `dest`。标签不是 `vpncp-reality` 的入站会被拒绝。重启失败时恢复原配置。成功应用后的导出文件使用新的 SNI。终端和 JSON 不包含 UUID、私钥或 `vless://`。这次没有实机复测。
+`routequay inbound <node>` 的本地 mock 传输和 `python3` 夹具不连接真实 SSH，也不在验收用的 Ubuntu / Debian VPS 上执行。`--plan` 不写远端配置，也不重启服务。非交互且没有 `--apply` 时返回 `INBOUND_APPROVAL_REQUIRED`。`--plan` 与 `--apply` 同时出现时返回 `CONFLICTING_OPTIONS`。主机名和 `host:port` 沿用空机安装的校验。OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查失败时不写入配置。应用只改 `serverNames`（保持恰好一个）以及已经存在的 `target` 或 `dest`。标签不是 `vpncp-reality` 的入站会被拒绝。重启失败时恢复原配置。成功应用后的导出文件使用新的 SNI。终端和 JSON 不包含 UUID、私钥或 `vless://`。这些夹具不代替下文 2026-12-04 的实机 SSH。重启失败回滚和预检失败在实机里没有做，仍只由这些夹具覆盖。
+
+## 2026-12-04 `inbound` 实机 SSH
+
+本节记录 2026-12-04（Asia/Shanghai）操作员助手用本 PR 的 CLI（`61187b0`）做过的真实 SSH 计划、应用和恢复。程序从单独的沙箱工作区运行，`--data-dir` 指向已有检出目录里的节点状态，不是官方安装路径，也不是官方 `routequay` 数据目录。这不是 GitHub Actions 的 Linux check（run `47328765192`，同日 19:50:19–19:50:42 Asia/Shanghai，提交 `61187b0`，结论为成功），也不是上一节的本地 mock / `python3` 夹具。夹具仍然不连接 SSH。本文不写广域网地址、节点别名、操作员机器路径、UUID、私钥或 `vless://`。
+
+两台已接管的测试节点都经真实 SSH 到达：
+
+- Debian 13，x86_64，systemd/apt，Xray 26.11.9，`status=managed`，服务 `active`，`diskMatchesRunning=true`。入站标签 `vpncp-reality` / `inbound-1`，写入键已经是 `target`。当时身份是 `www.cloudflare.com` / `www.cloudflare.com:443`，2 个客户端。
+- Ubuntu 24.04 LTS，Xray 与入站身份相同，1 个客户端。
+
+只读 `--plan`：
+
+- 保持当时的 Cloudflare 身份：退出码 0，`status=unchanged`，`action=unchanged`，`realityCheck=not-required`，`autoPull=false`，`changesFirewall=false`。客户端、shortId、flow、监听地址、监听端口和 `minClientVer` 保持不变。说明里写了不会重启 xray，也不会重写导出文件。
+- 计划改为 `www.microsoft.com` / `www.microsoft.com:443`：退出码 0，`status=planned`，`action=update-inbound`，`realityCheck=openssl-tls1.3-hostname-alpn-h2`，`autoPull=true`（Debian 2 个客户端，Ubuntu 1 个）。防火墙和端口不变。
+- 拒绝且 `changed=false`：缺少变更参数为 `INBOUND_CHANGE_REQUIRED`，退出码 2；`--plan` 与 `--apply` 同时出现为 `CONFLICTING_OPTIONS`，退出码 2；无效目标或 SNI 为 `REALITY_TARGET_INVALID`，退出码 3；入站不存在为 `INBOUND_NOT_FOUND`，退出码 2。
+
+操作员明确选择两台节点，授权先应用到 Microsoft，确认后再改回 Cloudflare：
+
+- 先 Ubuntu、后 Debian，应用到 `www.microsoft.com:443`：两台都是退出码 0，`status=inbound-updated`，`changed=true`，服务 `active`，`diskMatchesRunning=true`。自动带回为该入站上的每个客户端写出全部五种格式（Ubuntu 5 个文件，Debian 10 个）。没有遗留 `inbound-change` journal。当时的状态和当时的导出 YAML/JSON 使用 Microsoft。更早的快照里仍有之前的 Cloudflare 身份，这是预期的历史记录。
+- 两台再应用到 `www.cloudflare.com:443`：都是退出码 0，`inbound-updated`，`changed=true`，服务 `active`，`diskMatchesRunning=true`。当时的状态和当时的导出文件回到 Cloudflare，没有遗留 journal。
+- 随后两台 `status`：`managed`，`active`，Xray 26.11.9，`diskMatchesRunning=true`。
+- 随后对恢复后的 Cloudflare 身份做 `--plan`：两台都是 `unchanged` / `action=unchanged`。
+
+这次没有覆盖：
+
+- 官方安装路径和官方 `routequay` 数据目录。
+- 客户端代理握手，以及经本机客户端端口的 curl。操作员的系统代理保持原样。
+- 实机 `finish-inbound`（服务器已经是目标身份、只需要刷新本地文件时的 `--apply`）。恢复之后，对当前身份的 `--plan` 是 `unchanged`。
+- 重启失败回滚，以及实机 TLS 预检失败。这两项只有夹具。
+- 监听端口变更，以及由这条命令调用 `harden`。`setup` 和 `add-client` 在已接管节点上仍然不改 SNI 或握手目标。
 
 ## 主机加固
 
@@ -167,6 +198,7 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 - 不代表已经验证长期稳定性、全部网络运营商或高负载吞吐。
 - 不代表实验性的 Web 管理功能达到可发布质量。
 - 本地模拟通过不等于远端实机测试重新执行。v0.1.0 不新增实机记录。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu；Ubuntu 也没有这次的 `add-client --apply`。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。沙箱重启窗口仍是尚未单独证明的解释。Ubuntu 的 `harden --apply` 尚未执行。本机分组没有真实 SSH 记录。普通 `ping` 不是出口自检的结论。文档里的本地端口写成 `端口`，不是官方默认。
+- 2026-12-04 的 `inbound` 实机 SSH 只覆盖检出数据根上的计划、应用和恢复。它不覆盖官方安装路径、客户端握手、实机 `finish-inbound`、重启失败回滚或实机 TLS 预检失败。它也不表示 `inbound` 会改监听端口或调用 `harden`。GitHub Actions 的 Linux check 不能代替这次 SSH。
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。
 
