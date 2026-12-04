@@ -119,7 +119,12 @@ Run commands from the project checkout using PowerShell, or from any new termina
 .\routequay.cmd pull example-node
 ```
 
-After reviewing a clean-host plan, `routequay setup example-node --apply` explicitly approves installation. An existing host may instead be adopted. Read the planned operation and backup/restore information before approving changes.
+After reviewing a clean-host plan, `routequay setup example-node --apply` explicitly approves installation. On a **clean host only**, you may override first-install parameters before `--plan` or `--apply`: `--port` (default `8443`), `--server-name` (default `www.cloudflare.com`), `--reality-target` (default `${serverName}:443`), and `--client-name` (default `client-1`), plus `--version` and `--ready-timeout` as in `routequay setup --help`. These flags do not apply to adoption or to a node that is already managed; a later `setup --apply --port …` does not change an adopted inbound's port or SNI. `setup` does not change the host firewall or cloud security groups; after install, check host firewall and cloud rules as needed. An existing host may instead be adopted. Read the planned operation and backup/restore information before approving changes.
+
+```powershell
+# Clean-host first install only (ignored when adopting or when the node is already managed):
+.\routequay.cmd setup example-node --plan --port 8443 --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+```
 
 When an existing server's public address legitimately changes, the CLI also provides an explicitly authorized operation:
 
@@ -219,7 +224,7 @@ See [Testing notes](docs/TESTING.zh-CN.md) for the evidence boundary. The post-u
 
 ## 🗺️ Roadmap
 
-v0.1.0 is the first public version. The stable scope remains the Xray CLI. Other connection technologies, web management, and route benchmarking are research directions, **not promised features**.
+**v0.1.0** is the first public release (GitHub tag `v0.1.0`). Already shipped in that scope: the core Xray CLI, local client groups, optional Path B local assistant skill, and clean-host `setup` overrides for `--port`, `--server-name`, `--reality-target`, and related first-install flags. The stable scope remains the Xray CLI. **Later work** (not in v0.1.0) includes changing REALITY SNI/target—and eventually port—on an already adopted node; there is no `routequay inbound` command today. Protocol selection and Hysteria2 are uncommitted research. Web management and route benchmarking are also research directions, **not promised features**.
 
 See [Roadmap (简体中文)](docs/ROADMAP.zh-CN.md).
 
