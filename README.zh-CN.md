@@ -119,7 +119,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 .\routequay.cmd pull example-node
 ```
 
-空机计划审核后使用 `routequay setup example-node --apply` 显式确认安装；已有 Xray 实例可能进入接管流程。在应用任何更改前，应先确认计划、备份和恢复方式。
+空机计划审核后使用 `routequay setup example-node --apply` 显式确认安装。**仅空机首装**时，可在 `--plan` 或 `--apply` 前覆盖：`--port`（默认 `8443`）、`--server-name`（默认 `www.cloudflare.com`）、`--reality-target`（默认 `${serverName}:443`）、`--client-name`（默认 `client-1`），以及 `--help` 中的 `--version`、`--ready-timeout`。接管已有实例或节点已接管时，这些参数不改写服务器端口或 REALITY 身份；之后的 `setup --apply --port …` 也不会改已接管入站的端口或 SNI。`setup` 不修改主机防火墙或云安全组；安装后请按需核对主机防火墙与云规则。已有 Xray 实例可能进入接管流程。在应用任何更改前，应先确认计划、备份和恢复方式。
+
+```powershell
+# 仅空机首装（接管或已接管节点会忽略这些参数）：
+.\routequay.cmd setup example-node --plan --port 8443 --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+```
 
 当同一台服务器的公网地址合法变化时，可显式授权更新：
 
@@ -219,7 +224,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-v0.1.0 是首个公开版本，稳定范围仍是 Xray CLI。Web 管理、其他连接技术和线路评测只是探索方向，**不构成功能承诺**。
+**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。**后续工作**（不在 v0.1.0）包括在已接管节点上修改 REALITY 的 SNI/目标（以及日后单独考虑的端口）；当前没有 `routequay inbound` 一类命令。协议选择与 Hysteria2 属于未承诺的探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 

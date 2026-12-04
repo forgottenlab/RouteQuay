@@ -56,6 +56,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -
 
 这两个路径都可以用 `~` 开头。RouteQuay 先展开成绝对路径，再传给 ssh。路径必须是已经存在的普通文件，不能是符号链接。POSIX 上私钥文件不能对组或其他用户可读。空的私钥、超过 32 KiB 的私钥，以及超过 256 KiB 的配置文件，也会被拒绝。不满足时，命令在启动 ssh 之前失败，终端只给出错误码，不打印私钥、口令或文件内容。模板不写 `ssh.configPath`、`knownHostsPath` 或 `identityFile`。`init-config` 复制出来的文件因此不会把示例路径传给 `ssh -F` 或 `ssh -i`。需要指定配置文件或密钥时，由操作员写入自己机器上已经存在的路径；用不到就不要添加这些字段。RouteQuay 不生成密钥，也不写 SSH 配置。需要口令提示的加密私钥会因为 `BatchMode=yes` 无法交互而失败；请先把这把密钥载入 ssh-agent，并省略 `identityFile`。
 
+## 空机首次安装（`setup`）
+
+通过安装器预检的空主机上，`routequay setup <node> --plan` 只读展示计划；非交互安装必须带 `--apply`。下列参数**仅**用于空机第一次安装。主机上已有 Xray 实例、或本机已记录为已接管节点时，这些参数不会改写服务器上的端口、REALITY 服务器名、目标或密钥；之后的 `setup --apply --port …` 也不会重写已接管入站的端口或 SNI。
+
+| 参数 | 默认值 | 含义 |
+|---|---|---|
+| `--port` | `8443` | 新入站监听端口 |
+| `--server-name` | `www.cloudflare.com` | REALITY `serverNames` / TLS SNI |
+| `--reality-target` | `<server-name>:443` | REALITY 握手目标（`host:port`）；执行前会校验 |
+| `--client-name` | `client-1` | 第一个客户端的 email 标签 |
+| `--version` | 当前支持的固定版本 | 要安装的 Xray 版本（见 `--help`） |
+| `--ready-timeout` | `30` | 安装后等待服务就绪的秒数 |
+
+示例（仅计划；把 `example-node` 换成你的 SSH 别名）：
+
+```powershell
+routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com --reality-target www.cloudflare.com:443 --client-name client-1
+```
+
+`setup` **不**修改主机防火墙、SSH 配置或云安全组。安装完成后请自行核对主机防火墙与云规则；若要主机加固，另执行 `routequay harden --plan`。完整说明见 `routequay setup --help`。
+
 ## 使用命令
 
 修改 PATH 后请打开新的终端：

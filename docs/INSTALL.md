@@ -56,6 +56,27 @@ The entries are source networks the host firewall should allow: the operator's c
 
 Either path may start with `~`. RouteQuay expands it to an absolute path before ssh sees it. The path must be an existing regular file and must not be a symbolic link. On POSIX, the private key must not be readable by group or other users. An empty private key, a private key larger than 32 KiB, or a config file larger than 256 KiB is refused as well. If any of these checks fail, the command stops before it starts ssh, and the terminal shows only the error code. It does not print the key, a password, or the file contents. The template omits `ssh.configPath`, `knownHostsPath`, and `identityFile`. A file created by `init-config` therefore does not pass an example path to `ssh -F` or `ssh -i`. When an operator needs a config file or a key, they add a path that already exists on their machine. Leave the field out when it is not used. RouteQuay does not generate a key and does not write an SSH config. An encrypted key that needs a passphrase prompt fails under `BatchMode=yes`. Load that key into ssh-agent and omit `identityFile`.
 
+## Clean-host first install (`setup`)
+
+On an empty host that passes the installer preflight, `routequay setup <node> --plan` shows the intended install. Non-interactive installs require `--apply`. These flags apply **only** to that first install on a clean host. They are ignored when the tool adopts an existing Xray instance or when local state already records a managed node: the server keeps its port, REALITY server name, target, and keys. A later `setup --apply --port …` does not rewrite an adopted inbound's port or SNI.
+
+| Flag | Default | Role |
+|---|---|---|
+| `--port` | `8443` | Listening port for the new inbound |
+| `--server-name` | `www.cloudflare.com` | REALITY `serverNames` / TLS SNI |
+| `--reality-target` | `<server-name>:443` | REALITY handshake target (`host:port`); validated before apply |
+| `--client-name` | `client-1` | Email label for the first client |
+| `--version` | pinned supported release | Xray version to install (see `--help`) |
+| `--ready-timeout` | `30` | Seconds to wait for the service after install |
+
+Example (plan only; replace `example-node` with your SSH alias):
+
+```powershell
+routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com --reality-target www.cloudflare.com:443 --client-name client-1
+```
+
+`setup` does **not** change the host firewall, SSH configuration, or cloud security groups. After install, check the host firewall and your cloud rules, or run `routequay harden --plan` when host hardening is intended. Full behavior is in `routequay setup --help`.
+
 ## Use the command
 
 Open a new terminal after PATH is changed:
