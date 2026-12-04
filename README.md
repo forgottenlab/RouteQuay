@@ -1,10 +1,13 @@
-# 🧭 RouteQuay
+<h1 align="center">🧭 RouteQuay</h1>
 
-> Simple infrastructure. Clear control.
->
-> 简化基础设施操作，让连接与管理更加清晰。
+<p align="center">Simple infrastructure. Clear control.</p>
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+<p align="center">🌐 <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+
+<p align="center">
+  <a href="https://github.com/forgottenlab/RouteQuay/actions/workflows/linux-check.yml"><img src="https://img.shields.io/github/actions/workflow/status/forgottenlab/RouteQuay/linux-check.yml?branch=main&amp;style=flat-square&amp;label=Linux%20check" alt="Linux check workflow status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-456e91?style=flat-square&amp;labelColor=555555" alt="MIT license"></a>
+</p>
 
 **Release status:** The first public version is 0.1.0. Windows install uses the slim runtime zip `routequay-runtime-win.zip` from the GitHub Release tag `v0.1.0`. This is not a 1.0 guarantee. Live coverage remains the limited record in the [testing notes](docs/TESTING.zh-CN.md).
 

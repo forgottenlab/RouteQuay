@@ -1,10 +1,13 @@
-# 🧭 RouteQuay
+<h1 align="center">🧭 RouteQuay</h1>
 
-> Simple infrastructure. Clear control.
->
-> 简化基础设施操作，让连接与管理更加清晰。
+<p align="center">简化基础设施操作，让连接与管理更加清晰。</p>
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+<p align="center">🌐 <a href="README.md">English</a> · <strong>简体中文</strong></p>
+
+<p align="center">
+  <a href="https://github.com/forgottenlab/RouteQuay/actions/workflows/linux-check.yml"><img src="https://img.shields.io/github/actions/workflow/status/forgottenlab/RouteQuay/linux-check.yml?branch=main&amp;style=flat-square&amp;label=Linux%20check" alt="Linux check 工作流状态"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-456e91?style=flat-square&amp;labelColor=555555" alt="MIT 许可证"></a>
+</p>
 
 **当前状态：** 首个公开版本是 0.1.0。Windows 安装使用 GitHub Release 标签 `v0.1.0` 的精简运行包 `routequay-runtime-win.zip`。这不是 1.0；实机范围仍以[测试说明](docs/TESTING.zh-CN.md)里已经记录的有限结果为准。
 
