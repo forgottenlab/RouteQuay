@@ -6,6 +6,7 @@ import { connect } from 'node:net';
 import { supportsFirstInstallPlatform, type LinuxEnvironment } from './linux-compatibility.ts';
 import { AdoptionError, createOpenSshTransport, prepareSshConnect, privateDirectory, privateWrite, runAdoption, verifiedAdoptedTarget,
   type AdoptionOptions, type AdoptionResult, type AdoptionTransport, type Probe, type SshClientFiles, type SshTarget } from './xray-adoption.ts';
+import { realityIdentityCode } from './xray-inbound.ts';
 
 // Digests retrieved from the official tagged GitHub release API, 2026-11-16.
 export const xrayRelease = { version: '26.11.9', assets: {
@@ -113,9 +114,7 @@ export function installPlan(options: SetupOptions, target: SshTarget, probe: Pro
   if (options.version && options.version !== xrayRelease.version) refuse('INSTALL_VERSION_UNSUPPORTED');
   const serverName = options.serverName ?? 'www.cloudflare.com';
   const realityTarget = options.realityTarget ?? `${serverName}:443`;
-  if (!/^(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$/.test(serverName)
-      || !/^[a-zA-Z0-9][a-zA-Z0-9.-]*:(?:[1-9][0-9]{0,4})$/.test(realityTarget)
-      || Number(realityTarget.split(':')[1]) > 65535) refuse('REALITY_TARGET_INVALID');
+  if (realityIdentityCode(serverName, realityTarget)) refuse('REALITY_TARGET_INVALID');
   const readyTimeout = options.readyTimeout ?? 30;
   if (!Number.isInteger(readyTimeout) || readyTimeout < 1 || readyTimeout > 90) refuse('READY_TIMEOUT_INVALID');
   const clientName = options.clientName ?? 'client-1';

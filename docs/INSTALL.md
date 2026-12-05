@@ -77,6 +77,14 @@ routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com
 
 `setup` does **not** change the host firewall, SSH configuration, or cloud security groups. After install, check the host firewall and your cloud rules, or run `routequay harden --plan` when host hardening is intended. Full behavior is in `routequay setup --help`.
 
+## Change SNI on a managed first-install inbound (`inbound`)
+
+`routequay inbound <node>` is a separate command for a node that is already managed. It updates `serverNames` (exactly one) and the REALITY handshake target on the inbound RouteQuay created at first install (`tag` `vpncp-reality`). A config that still stores that target as `dest` is updated on `dest`. `--plan` is read-only. `--plan` and `--apply` cannot be combined. Non-interactive or `--json` use needs `--apply`. The clean-host hostname and `host:port` checks run again, and apply also requires the OpenSSL TLS 1.3, certificate hostname, and ALPN h2 check. A failed check leaves the file untouched. After a successful apply, xray restarts and every client on that inbound is pulled. If that restart fails, the previous file is restored and the local exports stay as they were. The terminal prints paths only. Listen address, listen port, keys, shortIds, flow, and `minClientVer` stay as they are. Other tags are refused. `setup` and `add-client` still do not change these fields on an existing node. `harden` is not invoked. Because the listen port stays the same, firewall rules and cloud security groups are left to the operator. When the intended identity is already on the server, a later `--apply` only refreshes local files. The plan action is `finish-inbound`. Do not delete the inbound-change journal by hand. On 2026-12-04 (Asia/Shanghai) the operator assistant ran PR CLI `61187b0` from a separate sandbox worktree, with `--data-dir` on the existing checkout node state, over real SSH to the adopted Debian 13 and Ubuntu 24.04 LTS test nodes. The official install path was not used. Same-identity `--plan` was `unchanged`. Authorized apply to `www.microsoft.com:443`, then restore to `www.cloudflare.com:443`, both returned `inbound-updated` with the service `active` and `diskMatchesRunning=true`, and auto-pull wrote the five formats for each client. There was no client handshake. Live `finish-inbound`, restart-failure rollback, and a failing live TLS pre-check were not run. The record is in the [testing notes](TESTING.zh-CN.md).
+
+```powershell
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+```
+
 ## Use the command
 
 Open a new terminal after PATH is changed:
@@ -87,6 +95,7 @@ routequay setup example-node --plan
 routequay harden example-node --plan
 routequay status example-node
 routequay add-client example-node --plan
+routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
 routequay group example-node create self
 routequay group example-node add-member self --client inbound-1-client-1
 routequay pull example-node

@@ -2,7 +2,7 @@ import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 const cli='apps/cli/src/vpncp.ts';
 const help=spawnSync(process.execPath,[cli,'--help'],{encoding:'utf8'});
-assert.equal(help.status,0);for(const command of ['routequay','vpncp','setup','status','endpoint','export','pull','add-client','group','add-member','remove-member','init-config','harden','vless-qr','mihomo-provider','mihomo-profile','sing-box'])assert(help.stdout.includes(command));
+assert.equal(help.status,0);for(const command of ['routequay','vpncp','setup','status','endpoint','export','pull','add-client','group','add-member','remove-member','init-config','harden','inbound','vless-qr','mihomo-provider','mihomo-profile','sing-box'])assert(help.stdout.includes(command));
 assert.equal(help.stdout.includes('vless://'),false);
 const bad=spawnSync(process.execPath,[cli,'export','fixture','--to','unsupported','--json'],{encoding:'utf8'});
 assert.equal(bad.status,2);assert.equal(JSON.parse(bad.stdout).code,'EXPORT_FORMAT_UNSUPPORTED');
@@ -19,6 +19,15 @@ for (const format of ['vless-qr','mihomo-provider','mihomo-profile','sing-box'])
   assert.equal(accepted.status,2);assert.equal(JSON.parse(accepted.stdout).code,'SETUP_REQUIRED');
   assert.equal(accepted.stdout.includes('vless://'),false);
 }
+const inbound = spawnSync(process.execPath, [cli, 'inbound', 'fixture', '--json'], { encoding: 'utf8' });
+assert.equal(inbound.status, 2);
+assert.equal(JSON.parse(inbound.stdout).code, 'INBOUND_CHANGE_REQUIRED');
+assert.equal(inbound.stdout.includes('vless://'), false);
+const injected = spawnSync(process.execPath, [cli, 'inbound', 'fixture', '--server-name', "evil'; touch /oops", '--plan', '--json'], { encoding: 'utf8' });
+assert.equal(injected.status, 3);
+assert.equal(JSON.parse(injected.stdout).code, 'REALITY_TARGET_INVALID');
+assert.equal(injected.stdout.includes('vless://'), false);
+assert.equal(`${injected.stdout}${injected.stderr}`.includes('touch'), false);
 const skillCheck = spawnSync(process.execPath, ['scripts/skill-check.mjs'], { encoding: 'utf8' });
 assert.equal(skillCheck.status, 0, skillCheck.stdout + skillCheck.stderr);
 console.log('CLI smoke PASS: help and safe parameter rejection; no SSH');

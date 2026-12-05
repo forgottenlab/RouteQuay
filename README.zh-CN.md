@@ -33,6 +33,7 @@ RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，�
 | 导出 Mihomo YAML（`mihomo-provider` 或 `mihomo-profile`） | 2026-11-21：Ubuntu 24.04 与 Debian 13、Xray 26.11.9 上，Mihomo 1.19.33 需要未加引号的 `support-x25519mlkem768: true`。2026-11-23：FlClash 0.9.4 以文件导入直接导入官方 `mihomo-profile`，两台验收节点的延迟测试成功。请导入官方导出，不要使用编辑过的测试副本。不覆盖全部版本组合 |
 | 导出本地 sing-box JSON（`sing-box`） | 2026-11-23：官方导出 JSON 通过 sing-box 1.14.4 的 `sing-box check -c`。对 Xray 26.11.9 的 REALITY 握手失败（`reality verification failed`）。官方 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上 Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。不要削弱服务器 REALITY、修改 `minClientVer` 或添加非官方字段 |
 | 为一个人或一台设备追加客户端（`add-client`） | 本地测试会在已接管的入站上追加一个客户端 UUID，保留已有客户端和共用的 REALITY 参数，并为这个客户端写下五种文件。不修改 `minClientVer`。终端只打印路径。2026-11-28（Asia/Shanghai，13:18–13:19）：检出目录中的 CLI 在一台 Debian 测试节点上执行 `add-client --apply`，退出码 0，结果为 `client-added`，列出两个客户端 ref，本地文件已写入，遗留 journal 已清除。当天更新了官方安装，但没有用官方路径重测 `add-client`。Ubuntu 没有执行 |
+| 修改 REALITY 的 SNI 与握手目标（`inbound`） | 只作用于标签 `vpncp-reality`。只改恰好一个 `serverNames`，以及已经存在的 `target` 或 `dest`。监听地址、监听端口、密钥、shortId、flow、客户端标识和 `minClientVer` 不变。不调用 `harden`。2026-12-04（Asia/Shanghai）：操作员助手在单独的沙箱工作区运行本 PR 的 CLI `61187b0`，`--data-dir` 指向已有检出节点状态，不是官方安装路径。真实 SSH 到达已接管的 Debian 13（x86_64，systemd/apt，2 个客户端）和 Ubuntu 24.04 LTS（1 个客户端）：Xray 26.11.9，`managed`，服务 `active`，`diskMatchesRunning=true`，`inbound-1`，写入键 `target`，当时身份 `www.cloudflare.com` / `www.cloudflare.com:443`。相同身份的 `--plan` 退出码 0，`unchanged` / `action=unchanged`，`realityCheck=not-required`，`autoPull=false`，`changesFirewall=false`。计划改为 `www.microsoft.com:443` 时退出码 0，`planned` / `update-inbound`，`autoPull=true`。授权先应用到 Microsoft，再恢复到 Cloudflare：两台都是退出码 0，`inbound-updated`，`changed=true`，服务 `active`。自动带回为每个客户端写出五种格式（Ubuntu 5 个文件，Debian 10 个）。没有遗留入站变更 journal。随后 `status` 仍是 `managed` / `active`。没有客户端握手。实机没有执行 `finish-inbound`、重启失败回滚或失败的 TLS 预检。见[测试说明](docs/TESTING.zh-CN.md) |
 | 本机客户端分组 | 操作员自己起名，把已签发客户端归到本机分组。成员是 `inbound-N-client-N`。`status` 列出分组；`export` / `pull` 可按分组写出每个成员各自的现行文件。不上传，不限制流量或到期，不启停，不删除远程客户端。没有在真实 SSH 主机上执行 |
 | 把客户端文件带回本机（`pull`） | 成功的首次安装，以及本地状态有变化的接管，会自动写到当前数据根；之后也可以再执行 `pull`。五种现行文件是 VLESS URI、二维码 PNG、Mihomo provider、Mihomo profile 和 sing-box JSON。终端只打印路径。带安装标记的安装与未标记的检出使用不同数据根，不会自动迁移。不提供订阅 URL |
 | 显式更新公网地址并保留 SSH 主机身份 | 已实现并测试 |
@@ -143,6 +144,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 
 `routequay add-client <node>` 在已经接管的节点上为一个人或一台设备追加客户端。入站继续共用端口和 REALITY 参数。新客户端是一条新记录，之后用 `inbound-N-client-N` 选择。已有客户端的标识保持不变。这条命令不轮换私钥、shortId、服务器名或端口，也不修改 `minClientVer`。`--plan` 只读。非交互执行必须带 `--apply`。`--name` 是写到服务器上的 email，省略时为 `client-N`。`--owner` 和 `--remark` 只作为本地标注，不上传，也不出现在终端输出里。确认执行后会重启 xray，并把这个新客户端的五种文件写到私有数据目录。人类可读输出和 `--json` 只打印路径。远端回滚没有完成时，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。
 
+`routequay inbound <node>` 在 RouteQuay 首装入站（标签 `vpncp-reality`）上修改 REALITY 的 SNI 和握手目标。`--server-name` 替换唯一的 `serverNames`。`--reality-target` 写入该配置已经使用的键：首装写入 `target`，接管文件里如果仍是 `dest` 就写 `dest`。这两个参数至少给出一个。`--plan` 只读。`--plan` 与 `--apply` 不能同时使用。非交互或 `--json` 必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验。应用时还会做 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查，失败则不改文件。成功应用会重启 xray，并带回该入站上的每个客户端，使本机导出与新的 SNI 一致。重启失败则恢复刚才的配置，不改写这些本地文件。计划里会写明这次自动带回。终端只打印路径。监听地址、监听端口、私钥、shortId、flow、客户端标识和 `minClientVer` 保持不变。其它标签的入站会被拒绝。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`。监听端口不变，因此也不更新主机防火墙或云安全组。期望的配置已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。2026-12-04（Asia/Shanghai），操作员助手在单独的沙箱工作区运行本 PR 的 CLI（`61187b0`），`--data-dir` 指向已有检出目录的节点状态，不是官方安装路径。真实 SSH 到达已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点（Xray 26.11.9，标签 `vpncp-reality`，写入键 `target`，当时身份 `www.cloudflare.com` / `www.cloudflare.com:443`）。相同身份的 `--plan` 为 `unchanged`。授权应用到 `www.microsoft.com:443`，再恢复到 `www.cloudflare.com:443`，两台都返回 `inbound-updated`，服务 `active`，`diskMatchesRunning=true`。自动带回刷新了该入站上每个客户端的五种导出。没有做客户端代理握手。实机没有执行 `finish-inbound`；恢复之后，对当前身份的 `--plan` 是 `unchanged`。重启失败回滚和实机 TLS 预检失败仍只有夹具。记录见[测试说明](docs/TESTING.zh-CN.md)。
+
 `routequay group <node>` 把已经签发的客户端归到本机分组。分组名由操作员自己决定，例如 self 或 friend-a；程序不内置家人、同学或朋友这类分类。成员只写 `inbound-N-client-N`。文件是当前数据根下的 `local/private/cli-nodes/<node>/groups.local.json`，形状见 [examples/client-groups.example.json](examples/client-groups.example.json)。它和 `clients.local.json` 一样只留在本机：不上传，不出现在服务器配置里，也不执行流量、到期、启停或远程删除。`remove` 只删除这条本地分组。文件不存在表示还没有分组；文件残缺时命令失败，代码是 `GROUP_STORE_INVALID`，并且不改写该文件、也不改远程客户端。`status` 列出分组名和成员 ref。`export` 与 `pull` 可以加 `--group <name>`，为每个成员分别写入现行文件，仍然只打印路径。这不是分组订阅地址，也不会把多个客户端合成一个公开文件。`--owner` 和 `--remark` 继续只写在 `clients.local.json`，终端不打印。
 
 `routequay pull <node>` 复用上述导出器，把五种现行文件写进当前数据根下的 `local/private/cli-nodes/<node>/`：`<ref>.vless.txt`、`<ref>.vless.png`、`<ref>.mihomo-provider.yaml`、`<ref>.mihomo-profile.yaml`、`<ref>.sing-box.json`。多于一个客户端时加上 `--client <ref>`。`--out` 必须是已经存在的目录。成功的首次安装，以及接管时本地状态发生变化，会自动写下同样的五个文件。多个客户端时自动带回不会猜测客户端：接管可以完成，带回失败并返回 `CLIENT_SELECTION_REQUIRED`，此时再执行 `pull --client <ref>`。本地状态没有变化的接管不重写这五个文件。默认的人类可读输出和 `--json` 只打印目标目录和路径，不打印 URI、UUID、密钥或 shortId。`status`、`export` 和 `pull` 使用同一套 `inbound-N-client-N` 引用。
@@ -209,7 +212,7 @@ npm run test:unit
 npm run test:safety
 ```
 
-`npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测、2026-11-28 的 Debian `add-client`，以及 2026-11-30 的主机加固与出口自检。本地 mock 测试通过不等于新环境一定部署成功。
+`npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测、2026-11-28 的 Debian `add-client`、2026-11-30 的主机加固与出口自检，以及 2026-12-04 的 Debian 与 Ubuntu `inbound` SSH 计划、应用和恢复。本地 mock 测试通过不等于新环境一定部署成功。
 
 测试依据与限制见 [测试说明](docs/TESTING.zh-CN.md)。使用之后的核对见 [使用后自检](docs/CHECKLIST.zh-CN.md)。
 
@@ -226,7 +229,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。**后续工作**（不在 v0.1.0）包括在已接管节点上修改 REALITY 的 SNI/目标（以及日后单独考虑的端口）；当前没有 `routequay inbound` 一类命令。协议选择与 Hysteria2 属于未承诺的探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
+**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 只修改标签为 `vpncp-reality` 的首装入站的 REALITY SNI 和握手目标，不改监听端口、密钥、shortId、flow 或 `minClientVer`，也不更新防火墙或云安全组。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。监听端口变更、协议选择与 Hysteria2 仍属未承诺探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 
