@@ -100,6 +100,8 @@ routequay init-config
 
 改端口时，计划会要求按这个顺序：先在云安全组追加新端口的放行，先不要删除旧放行；主机防火墙只通过已有的 `routequay harden --plan` 查看，`harden --apply` 需要操作员另一次明确要求，并且 harden 只追加，旧端口规则可以保留；然后再执行 `inbound --apply --port`。新端口确认可用之后，旧端口由操作员自己收紧或删除。不要替操作员删除安全组或主机防火墙规则，也不要自动执行 `harden`。
 
+成功的 `inbound --apply`（例如状态 `inbound-updated`）不能证明新的监听端口已经可用。监听端口改过之后，按 `docs/TESTING.zh-CN.md` 已经写明的隔离出口自检核对：临时隔离客户端使用新导出，探测 `https://www.gstatic.com/generate_204`。成功是经 HTTP 和 SOCKS 都得到最终的 HTTP 204。单独连上 TCP 不算成功。不要另做一套连通性测试。新端口不可达时停下来汇报。之后的 `harden --apply` 需要操作员另一次明确要求，并且只追加，不删除已有放行。这条命令不调用 `harden`，也不创建、覆盖或删除防火墙或云安全组规则。
+
 期望的配置或监听端口已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。
 
 `group` 不连接服务器。成员是 `inbound-N-client-N`，只写在本机，不执行流量、配额、到期或远程启停。分组名由操作员决定。文件残缺时代码是 `GROUP_STORE_INVALID`，不要手改那个文件。
