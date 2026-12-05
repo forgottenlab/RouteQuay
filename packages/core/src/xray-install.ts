@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import { supportsFirstInstallPlatform, type LinuxEnvironment } from './linux-compatibility.ts';
 import { AdoptionError, createOpenSshTransport, prepareSshConnect, privateDirectory, privateWrite, runAdoption, verifiedAdoptedTarget,
   type AdoptionOptions, type AdoptionResult, type AdoptionTransport, type Probe, type SshClientFiles, type SshTarget } from './xray-adoption.ts';
-import { realityIdentityCode } from './xray-inbound.ts';
+import { realityIdentityCode, setupListenPortCode } from './xray-inbound.ts';
 
 // Digests retrieved from the official tagged GitHub release API, 2026-11-16.
 export const xrayRelease = { version: '26.11.9', assets: {
@@ -107,9 +107,8 @@ export function installPlan(options: SetupOptions, target: SshTarget, probe: Pro
   if (!Object.hasOwn(xrayRelease.assets, info.arch)) refuse('INSTALL_ARCH_UNSUPPORTED');
   const asset = xrayRelease.assets[info.arch as keyof typeof xrayRelease.assets];
   const port = options.port ?? 8443;
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === target.port
-      || Number(info.sshEndpoint[1]) === port) refuse('INSTALL_PORT_INVALID');
-  if (info.listeners.some(line => new RegExp(`:${port}(?:\\s|$)`).test(line))) refuse('INSTALL_PORT_IN_USE');
+  const portCode = setupListenPortCode(port, target.port, info.listeners, Number(info.sshEndpoint[1]));
+  if (portCode) refuse(portCode);
   if (info.sshEndpoint.length !== 2 || !/^[a-fA-F0-9:.]+$/.test(info.sshEndpoint[0])) refuse('SSH_ENDPOINT_UNVERIFIED');
   if (options.version && options.version !== xrayRelease.version) refuse('INSTALL_VERSION_UNSUPPORTED');
   const serverName = options.serverName ?? 'www.cloudflare.com';

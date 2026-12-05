@@ -8,7 +8,7 @@ import { renderClientExport } from '../../exporters/src/mihomo-yaml.ts';
 import { renderVlessQrPng } from '../../exporters/src/vless-qr.ts';
 import { applyGroupAction, emptyClientGroupFile, groupFileName, GroupStoreError, parseClientGroupFile, serializeClientGroupFile, type ClientGroupFile, type GroupMutation } from './client-groups.ts';
 import { buildClientAppend, buildClientChangeScript, canonicalDigest, describeClientAppend, isLocalLabel, type ClientChangePayload } from './xray-client.ts';
-import { buildInboundChange, buildInboundChangeScript, describeInboundChange, inboundPreviewNote, readInboundApplyResult, readLiveInboundIdentity,
+import { buildInboundChange, buildInboundChangeScript, describeInboundChange, inboundPreviewNote, readInboundApplyResult, readLiveInboundIdentity, setupListenPortCode,
   type InboundApplyResult, type InboundChangePayload, type InboundIdentitySelection } from './xray-inbound.ts';
 
 type ExportBody = string | Buffer;
@@ -31,7 +31,7 @@ export type Probe = {
   loadState: string; service: string; user: string; group: string | null;
   version: string | null; configPath: string | null;
   permissions: { uid: number; gid: number; mode: string } | null;
-  config: any; listeners: string[]; diskMatchesRunning: boolean; layout?: string;
+  config: any; listeners: string[]; diskMatchesRunning: boolean; layout?: string; sshListenPort?: number;
   install?: import('./xray-install.ts').InstallInspection;
 };
 export type ClientApplyStatus = 'ROUTEQUAY_CLIENT_APPLIED' | 'ROUTEQUAY_CLIENT_RESTORED' | 'ROUTEQUAY_CLIENT_REFUSED' | 'ROUTEQUAY_CLIENT_ROLLBACK_FAILED';
@@ -279,7 +279,7 @@ export function privateWrite(path: string, data: string, replace = false): void 
 type State = { schemaVersion: string; nodeId: string; target: SshTarget; hash: string; probe: Probe };
 export type AdoptionOptions = { command: 'setup' | 'status' | 'export' | 'endpoint' | 'pull' | 'add-client' | 'inbound'; nodeId: string; ssh?: string;
   expectedHost?: string; plan?: boolean; apply?: boolean; json?: boolean; out?: string; client?: string; group?: string; to?: string; dataDir?: string;
-  inbound?: string; name?: string; ownerLabel?: string; remark?: string; serverName?: string; realityTarget?: string; };
+  inbound?: string; name?: string; ownerLabel?: string; remark?: string; serverName?: string; realityTarget?: string; port?: number; };
 export type ClientGroupCommand = { nodeId: string; action: GroupMutation['action'] | 'list'; name?: string; newName?: string; client?: string; };
 export type AdoptionResult = { schemaVersion: string; nodeId: string; operation: string; status: string;
   changed: boolean; checkedAt: string; [key: string]: unknown };
@@ -606,7 +606,7 @@ type ClientJournal = { schemaVersion: typeof journalSchema; id: string; nodeId: 
   expectedCanonical: string; inboundIndex: number; clientIndex: number; configPath: string; port: number };
 type InboundJournal = { schemaVersion: typeof inboundJournalSchema; id: string; nodeId: string; baselineCanonical: string;
   expectedCanonical: string; inboundIndex: number; configPath: string; port: number; serverName: string; realityTarget: string;
-  realityKey: 'target' | 'dest' };
+  realityKey: 'target' | 'dest'; change?: 'identity' | 'port' };
 function labelText(value: string | undefined, code: string): string | undefined {
   if (value === undefined) return undefined;
   if (!isLocalLabel(value)) fail(code);
@@ -681,7 +681,7 @@ function readInboundJournal(path: string, nodeId: string): InboundJournal | unde
   try { parsed = JSON.parse(readFileSync(path, 'utf8')); } catch { fail('INBOUND_CHANGE_RECOVERY_REQUIRED', 3); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) fail('INBOUND_CHANGE_RECOVERY_REQUIRED', 3);
   const input = parsed as Record<string, unknown>;
-  const keys = ['schemaVersion', 'id', 'nodeId', 'baselineCanonical', 'expectedCanonical', 'inboundIndex', 'configPath', 'port', 'serverName', 'realityTarget', 'realityKey'];
+  const keys = ['schemaVersion', 'id', 'nodeId', 'baselineCanonical', 'expectedCanonical', 'inboundIndex', 'configPath', 'port', 'serverName', 'realityTarget', 'realityKey', 'change'];
   if (Object.keys(input).some(key => !keys.includes(key))) fail('INBOUND_CHANGE_RECOVERY_REQUIRED', 3);
   const hash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   if (input.schemaVersion !== inboundJournalSchema || input.nodeId !== nodeId || typeof input.id !== 'string' || !/^[a-f0-9]{32}$/.test(input.id)
@@ -690,7 +690,8 @@ function readInboundJournal(path: string, nodeId: string): InboundJournal | unde
       || typeof input.configPath !== 'string' || !input.configPath.startsWith('/')
       || !Number.isInteger(input.port) || Number(input.port) < 1 || Number(input.port) > 65535
       || typeof input.serverName !== 'string' || typeof input.realityTarget !== 'string'
-      || (input.realityKey !== 'target' && input.realityKey !== 'dest')) {
+      || (input.realityKey !== 'target' && input.realityKey !== 'dest')
+      || (input.change !== undefined && input.change !== 'identity' && input.change !== 'port')) {
     fail('INBOUND_CHANGE_RECOVERY_REQUIRED', 3);
   }
   return input as InboundJournal;
@@ -853,14 +854,19 @@ function finishLandedClient(input: AddClientContext, journal: ClientJournal, pro
   }
 }
 function inboundPlanBody(action: 'update-inbound' | 'finish-inbound' | 'unchanged', selection: InboundIdentitySelection): Record<string, unknown> {
+  const portUpdate = selection.change === 'port' && action === 'update-inbound';
+  const identityUpdate = selection.change !== 'port' && action === 'update-inbound';
   return {
-    action, inbound: selection.inboundRef, tag: 'vpncp-reality', serverName: selection.serverName,
+    action, inbound: selection.inboundRef, tag: 'vpncp-reality', change: selection.change,
+    listenPort: selection.listenPort, serverName: selection.serverName,
     realityTarget: selection.realityTarget, realityKey: selection.realityKey,
     preservesClients: true, preservesPrivateKey: true, preservesShortIds: true, preservesFlow: true,
-    preservesListen: true, preservesPort: true, preservesMinClientVer: true, changesFirewall: false,
-    realityCheck: action === 'update-inbound' ? 'openssl-tls1.3-hostname-alpn-h2' : 'not-required',
+    preservesListen: true, preservesPort: !portUpdate, preservesServerNames: !identityUpdate,
+    preservesRealityTarget: !identityUpdate, preservesMinClientVer: true, changesFirewall: false,
+    changesSecurityGroup: false, callsHarden: false,
+    realityCheck: identityUpdate ? 'openssl-tls1.3-hostname-alpn-h2' : 'not-required',
     autoPull: action !== 'unchanged', autoPullClients: action === 'unchanged' ? [] : selection.autoPullClients,
-    autoPullNote: inboundPreviewNote(action)
+    autoPullNote: inboundPreviewNote(action, selection.change)
   };
 }
 function inboundExit(code: string): number {
@@ -868,7 +874,8 @@ function inboundExit(code: string): number {
     'SSH_TARGET_CHANGED', 'LOCAL_STATE_CHANGED', 'CLIENT_CHANGE_UNSUPPORTED'].includes(code)) return 4;
   if (['REALITY_TARGET_INVALID', 'REALITY_TARGET_UNVERIFIED', 'REALITY_TARGET_H2_UNVERIFIED', 'INBOUND_NOT_FIRST_INSTALL',
     'REALITY_TARGET_KEY_AMBIGUOUS', 'REALITY_PARAMETERS_AMBIGUOUS', 'REALITY_PARAMETERS_INVALID', 'REMOTE_BASELINE_CHANGED',
-    'CLIENT_CHANGE_RECOVERY_REQUIRED', 'INBOUND_CHANGE_RECOVERY_REQUIRED', 'INBOUND_CHANGE_REFUSED', 'INBOUND_NOT_LISTENING'].includes(code)) return 3;
+    'CLIENT_CHANGE_RECOVERY_REQUIRED', 'INBOUND_CHANGE_RECOVERY_REQUIRED', 'INBOUND_CHANGE_REFUSED', 'INBOUND_NOT_LISTENING',
+    'INSTALL_PORT_INVALID', 'INSTALL_PORT_IN_USE'].includes(code)) return 3;
   return 2;
 }
 function failInbound(code: string): never {
@@ -889,14 +896,28 @@ function completeInbound(input: AddClientContext): AdoptionResult {
     if (!live || live.realityKey !== journal.realityKey || live.serverName !== journal.serverName || live.realityTarget !== journal.realityTarget) {
       fail('INBOUND_CHANGE_RECOVERY_REQUIRED', 3);
     }
-    if (options.plan) return { ...result, status: 'planned', changed: false, plan: inboundPlanBody('finish-inbound', live) };
+    const landed: InboundIdentitySelection = { ...live, change: journal.change ?? 'identity' };
+    if (landed.change === 'port' && result.supportLevels && typeof result.supportLevels === 'object') {
+      (result.supportLevels as { configurationChanges: string }).configurationChanges = 'update-vless-listen-port';
+    }
+    if (options.plan) return { ...result, status: 'planned', changed: false, plan: inboundPlanBody('finish-inbound', landed) };
     if (!options.apply) fail('INBOUND_APPROVAL_REQUIRED');
     return finishLandedInbound(input, journalPath, probe);
   }
   if (journal && journal.baselineCanonical !== currentCanonical) fail('INBOUND_CHANGE_RECOVERY_REQUIRED', 3);
   if (configDigest(probe.config) !== state.hash) fail('REMOTE_BASELINE_CHANGED', 3);
-  const described = describeInboundChange(probe.config, { inbound: options.inbound, serverName: options.serverName, realityTarget: options.realityTarget });
+  const described = describeInboundChange(probe.config, {
+    inbound: options.inbound, serverName: options.serverName, realityTarget: options.realityTarget, port: options.port
+  });
   if (!described.ok) failInbound(described.code);
+  if (described.selection.change === 'port' && !described.selection.unchanged) {
+    const endpointPort = Number(probe.install?.sshEndpoint?.[1] ?? probe.sshListenPort);
+    const portCode = setupListenPortCode(described.selection.listenPort, target.port, probe.listeners, endpointPort);
+    if (portCode) failInbound(portCode);
+  }
+  if (described.selection.change === 'port' && result.supportLevels && typeof result.supportLevels === 'object') {
+    (result.supportLevels as { configurationChanges: string }).configurationChanges = 'update-vless-listen-port';
+  }
   if (described.selection.unchanged) {
     return { ...result, status: 'unchanged', changed: false, plan: inboundPlanBody('unchanged', described.selection) };
   }
@@ -909,20 +930,23 @@ function completeInbound(input: AddClientContext): AdoptionResult {
   if (!probe.listeners.some((address: string) => address.endsWith(`:${inbound.port}`))) fail('INBOUND_NOT_LISTENING');
   if (readFileSync(statePath, 'utf8') !== originalState) fail('LOCAL_STATE_CHANGED', 3);
   if (!sameConnection(transport.resolve(target.alias), resolved)) fail('SSH_TARGET_CHANGED', 3);
-  const built = buildInboundChange(probe.config, { inbound: options.inbound, serverName: options.serverName, realityTarget: options.realityTarget });
+  const built = buildInboundChange(probe.config, {
+    inbound: options.inbound, serverName: options.serverName, realityTarget: options.realityTarget, port: options.port
+  });
   if (!built.ok) failInbound(built.code);
   if (journal) removeInboundJournal(journalPath);
   const jobId = randomUUID().replaceAll('-', '');
   const nextJournal: InboundJournal = { schemaVersion: inboundJournalSchema, id: jobId, nodeId: options.nodeId,
     baselineCanonical: currentCanonical, expectedCanonical: built.plan.canonicalHash, inboundIndex: built.plan.inboundIndex,
-    configPath, port: inbound.port, serverName: built.plan.serverName, realityTarget: built.plan.realityTarget, realityKey: built.plan.realityKey };
+    configPath, port: built.plan.listenPort, serverName: built.plan.serverName, realityTarget: built.plan.realityTarget,
+    realityKey: built.plan.realityKey, change: built.plan.change };
   privateWrite(journalPath, JSON.stringify(nextJournal), true);
   const again = transport.probe(target);
   if (canonicalDigest(again.config) !== currentCanonical) fail('REMOTE_BASELINE_CHANGED', 3);
   if (!transport.applyInbound) fail('INBOUND_CHANGE_UNSUPPORTED', 4);
-  const payload: InboundChangePayload = { jobId, inboundIndex: built.plan.inboundIndex, port: inbound.port, configPath,
+  const payload: InboundChangePayload = { jobId, inboundIndex: built.plan.inboundIndex, port: built.plan.listenPort, configPath,
     baseline: structuredClone(probe.config), next: built.plan.next, serverName: built.plan.serverName,
-    realityTarget: built.plan.realityTarget, realityKey: built.plan.realityKey };
+    realityTarget: built.plan.realityTarget, realityKey: built.plan.realityKey, sshPort: target.port };
   const applied = transport.applyInbound(target, payload);
   const fresh = transport.probe(target);
   const freshCanonical = canonicalDigest(fresh.config);

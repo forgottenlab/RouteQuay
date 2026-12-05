@@ -23,7 +23,7 @@ export const help = `routequay — 通过 OpenSSH 接管现有 Xray
   routequay export <node> --to v2rayn|vless-qr|mihomo-provider|mihomo-profile|sing-box [--client <ref> | --group <name>] [--out <path>] [--json]
   routequay pull <node> [--ssh <Host>] [--client <ref> | --group <name>] [--out <目录>] [--json]
   routequay add-client <node> [--ssh <Host>] [--inbound inbound-N] [--name <email>] [--owner <标签>] [--remark <备注>] [--plan | --apply] [--json]
-  routequay inbound <node> [--ssh <Host>] [--inbound inbound-N] [--server-name <SNI>] [--reality-target <host:port>] [--plan | --apply] [--json]
+  routequay inbound <node> [--ssh <Host>] [--inbound inbound-N] [--port <n>] [--server-name <SNI>] [--reality-target <host:port>] [--plan | --apply] [--json]
   routequay group <node> list [--json]
   routequay group <node> create <name> [--json]
   routequay group <node> rename <name> <new-name> [--json]
@@ -63,11 +63,12 @@ add-client 在已经接管的节点上追加一个人或一台设备。同一个
 只有一个受支持的入站时可以省略 --inbound。有多个入站时必须写 status 同一套编号里的 inbound-N。--name 是写入服务器的 email，省略时使用 client-N。--owner 和 --remark 只写在本地元数据里，不上传，也不出现在终端输出。
 --plan 只读，不重启服务，也不写文件。非交互执行必须带 --apply；交互执行会确认一次。确认后重启 xray，并在私有目录写下这个新客户端的五种现行文件。终端只打印路径。
 追加之后节点上会有多个客户端。之后的 pull 和 export 必须显式带上 --client inbound-N-client-N，或带上 --group。status 仍列出这些 ref，并列出本机分组。
-inbound 在已经接管的首装入站上修改 REALITY 的 SNI 和握手目标。只接受标签 vpncp-reality；其它入站会拒绝。只有一个这样的入站时可以省略 --inbound。--server-name 写入唯一的 serverNames。--reality-target 写入该入站已经使用的 target 或 dest；首装配置使用 target。至少给出其中一个。不接受原始 JSON，也不改监听地址、监听端口、私钥、shortId、flow、客户端 UUID 或 minClientVer。
+inbound 在已经接管的首装入站上修改 REALITY 的 SNI、握手目标，或监听端口。只接受标签 vpncp-reality；其它入站会拒绝。只有一个这样的入站时可以省略 --inbound。--server-name 写入唯一的 serverNames。--reality-target 写入该入站已经使用的 target 或 dest；首装配置使用 target。--port 只改监听端口，校验与空机 setup --port 相同。--port 不能与 --server-name 或 --reality-target 同时使用。至少给出这三个参数中的一个。不接受原始 JSON。改 SNI 或握手目标时，不改监听地址、监听端口、私钥、shortId、flow、客户端 UUID 或 minClientVer。改端口时，不改监听地址、私钥、shortId、flow、serverNames、target 或 dest、客户端 UUID 或 minClientVer。
 --plan 只读。--plan 与 --apply 不能同时使用。交互终端确认一次；非交互或 --json 必须带 --apply。
-执行前用与空机安装相同的主机名和 host:port 规则校验，并在写入前用 OpenSSL 检查 TLS 1.3、证书主机名和 ALPN h2。检查失败则不写入。
+改 SNI 或握手目标时，执行前用与空机安装相同的主机名和 host:port 规则校验，并在写入前用 OpenSSL 检查 TLS 1.3、证书主机名和 ALPN h2。检查失败则不写入。改端口时不做这项 TLS 预检，因为握手目标不变。
 确认后的应用会重启 xray；若重启失败则回滚配置。成功后自动带回该入站上每个客户端的现行文件，终端只打印路径。
-不调用 harden，也不修改防火墙或云安全组。setup 和 add-client 仍然不会在已有节点上修改这些字段。期望的配置已经在服务器上时，之后的 --apply 只补写本地文件，计划动作是 finish-inbound。不要手工删除入站变更 journal。
+不调用 harden，也不修改防火墙或云安全组。setup 和 add-client 仍然不会在已有节点上修改这些字段。改端口的计划会说明：先在云安全组追加新端口，先不要删除旧放行；主机防火墙只通过 harden --plan（--apply 需要另一次明确确认；harden 只追加，旧端口规则可以保留）；然后再 inbound --apply --port。新端口确认可用之后，旧端口由操作员自己收紧或删除。这条命令不删除那些规则。
+期望的配置已经在服务器上时，之后的 --apply 只补写本地文件，计划动作是 finish-inbound。不要手工删除入站变更 journal。
 group 只在本机维护分组，文件是私有数据目录下的 local/private/cli-nodes/<node>/groups.local.json。分组名由操作员自己决定，例如 self 或 friend-a。程序不内置家人、同学或朋友这类分类。成员只写 status 使用的 inbound-N-client-N。添加成员时对照本机已接管状态里的 ref，不连接服务器。分组不上传，也不执行流量、到期、启停或远程删除。remove 只删除这条本地分组，不删除远程客户端，也不改 UUID。文件不存在表示还没有分组。文件残缺、字段多余或无法解析时命令失败，代码是 GROUP_STORE_INVALID，并且不改写该文件。终端和 --json 只打印分组名、ref 和文件路径。
 status 列出每个分组的名字和成员 ref。export 与 pull 加上 --group <name> 时，为该分组里的每个成员分别写入现行文件，仍然只打印路径。这不会生成分组订阅地址，也不会把多个客户端合成一个公开文件。--group 与 --client 不能同时使用。带 --group 时，export 的 --out 必须是已经存在的目录。
 --to v2rayn 写 VLESS URI（.vless.txt）。--to vless-qr 离线生成同一条 URI 的 PNG 二维码（.vless.png）。
@@ -113,7 +114,7 @@ export function parseArguments(args: string[]): SetupOptions {
       options.expectedHost = value;
     }
     else if (['--port', '--client-name', '--version', '--ready-timeout'].includes(flag)) {
-      if (command !== 'setup') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      if (command !== 'setup' && !(command === 'inbound' && flag === '--port')) throw new AdoptionError('OPTION_NOT_APPLICABLE');
       const value = flags[++i];
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
       if (flag === '--port' || flag === '--ready-timeout') {
@@ -166,7 +167,8 @@ export function parseArguments(args: string[]): SetupOptions {
   if (command === 'export' ? !isExportFormat(options.to) : options.to !== 'v2rayn') throw new AdoptionError('EXPORT_FORMAT_UNSUPPORTED');
   if (options.plan && options.apply) throw new AdoptionError('CONFLICTING_OPTIONS');
   if (options.client && options.group) throw new AdoptionError('CONFLICTING_OPTIONS');
-  if (command === 'inbound' && !options.serverName && !options.realityTarget) throw new AdoptionError('INBOUND_CHANGE_REQUIRED');
+  if (command === 'inbound' && options.port !== undefined && (options.serverName || options.realityTarget)) throw new AdoptionError('CONFLICTING_OPTIONS');
+  if (command === 'inbound' && options.port === undefined && !options.serverName && !options.realityTarget) throw new AdoptionError('INBOUND_CHANGE_REQUIRED');
   return options;
 }
 export function parseHardenArguments(args: string[]): HardenCommand {
@@ -369,9 +371,18 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
     const root = resolveStateRoot(programRoot, { dataDir: command.dataDir, configuredDataDir: config?.dataDir, env });
     const transport = createOpenSshTransport(sshFiles);
     const confirmInbound = process.stdin.isTTY && !options.json && !options.plan && !options.apply ? async (preview: AdoptionResult) => {
-      const plan = preview.plan && typeof preview.plan === 'object' ? preview.plan as { inbound?: string; autoPullNote?: string } : {};
-      console.log(`将更新 ${plan.inbound ?? ''} 的 REALITY SNI 与握手目标。`);
-      console.log('私钥、shortId、客户端 UUID、flow、监听地址和监听端口保持不变，不修改 minClientVer。');
+      const plan = preview.plan && typeof preview.plan === 'object' ? preview.plan as {
+        action?: string; change?: string; inbound?: string; listenPort?: number; autoPullNote?: string
+      } : {};
+      if (plan.change === 'port' && plan.action === 'update-inbound') {
+        console.log(`将把 ${plan.inbound ?? ''} 的监听端口改为 ${plan.listenPort ?? ''}。`);
+        console.log('监听地址、私钥、shortId、flow、serverNames、握手目标、客户端 UUID 和 minClientVer 保持不变。');
+      } else if (plan.change === 'port' && plan.action === 'finish-inbound') {
+        console.log(`入站 ${plan.inbound ?? ''} 的监听端口已在服务器上。确认后只补写本地文件，不再次改端口。不要手工删除入站变更 journal。`);
+      } else {
+        console.log(`将更新 ${plan.inbound ?? ''} 的 REALITY SNI 与握手目标。`);
+        console.log('私钥、shortId、客户端 UUID、flow、监听地址和监听端口保持不变，不修改 minClientVer。');
+      }
       if (plan.autoPullNote) console.log(plan.autoPullNote);
       const prompt = createInterface({ input: process.stdin, output: process.stdout });
       try { return /^y(?:es)?$/i.test((await prompt.question('执行此入站计划？[y/N] ')).trim()); }
