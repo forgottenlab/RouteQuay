@@ -7,12 +7,16 @@ const realityTargetPattern = /^[a-zA-Z0-9][a-zA-Z0-9.-]*:(?:[1-9][0-9]{0,4})$/;
 const firstInstallTag = 'vpncp-reality';
 
 export type RealityKey = 'target' | 'dest';
+export type InboundChangeKind = 'identity' | 'port';
+export type InboundChangeInput = { inbound?: string; serverName?: string; realityTarget?: string; port?: number };
 export type InboundIdentitySelection = {
   inboundRef: string;
   inboundIndex: number;
   serverName: string;
   realityTarget: string;
   realityKey: RealityKey;
+  change: InboundChangeKind;
+  listenPort: number;
   unchanged: boolean;
   autoPullClients: string[];
 };
@@ -27,6 +31,7 @@ export type InboundChangePayload = {
   serverName: string;
   realityTarget: string;
   realityKey: RealityKey;
+  sshPort?: number;
   receiptDir?: string;
 };
 export type InboundApplyStatus = 'ROUTEQUAY_INBOUND_APPLIED' | 'ROUTEQUAY_INBOUND_RESTORED' | 'ROUTEQUAY_INBOUND_REFUSED'
@@ -64,12 +69,23 @@ export function realityIdentityCode(serverName: string, realityTarget: string): 
   return realityServerNameCode(serverName) ?? realityTargetCode(realityTarget);
 }
 
-export function inboundPreviewNote(action: 'update-inbound' | 'finish-inbound' | 'unchanged'): string {
+// Same listen-port rule as clean-host installPlan: 1024–65535, not an SSH port, not already listening.
+export function setupListenPortCode(port: number, sshPort: number, listeners: readonly string[], sshEndpointPort?: number): string | undefined {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === sshPort || sshEndpointPort === port) return 'INSTALL_PORT_INVALID';
+  if (listeners.some(line => new RegExp(`:${port}(?:\\s|$)`).test(line))) return 'INSTALL_PORT_IN_USE';
+  return undefined;
+}
+
+export function inboundPreviewNote(action: 'update-inbound' | 'finish-inbound' | 'unchanged', change: InboundChangeKind = 'identity'): string {
   if (action === 'finish-inbound') {
     return '配置已在服务器上。确认后只自动带回该入站上的每个客户端，不再次改写入站。终端只打印路径。';
   }
   if (action === 'unchanged') {
+    if (change === 'port') return '监听端口没有变化，不会重启 xray，也不会改写现行文件。';
     return 'SNI 与握手目标没有变化，不会重启 xray，也不会改写现行文件。';
+  }
+  if (change === 'port') {
+    return '先在云安全组追加新端口的放行，先不要删除旧的放行。主机防火墙只通过已有的 routequay harden --plan 查看；harden --apply 需要另一次明确的操作员确认。harden 只追加放行，旧端口规则可以保留。然后再执行 inbound --apply --port。新端口确认可用之后，旧端口由操作员自己收紧或删除。这条命令不删除云安全组或主机防火墙规则，也不调用 harden。确认后重启 xray；重启失败则回滚配置。成功后自动带回该入站上的每个客户端。终端只打印路径。';
   }
   return '应用前会检查 TLS 1.3、证书主机名和 ALPN h2，失败则不写入。通过后重启 xray，并自动带回该入站上的每个客户端。终端只打印路径。不修改监听端口，也不修改防火墙或云安全组。';
 }
@@ -123,8 +139,12 @@ function clientRefs(config: Record<string, unknown>, inboundIndex: number): stri
   return refs;
 }
 
-export function describeInboundChange(config: unknown, input: { inbound?: string; serverName?: string; realityTarget?: string } = {}): DescribeSuccess | PlanFailure {
-  if (!input.serverName && !input.realityTarget) return failure('INBOUND_CHANGE_REQUIRED');
+export function describeInboundChange(config: unknown, input: InboundChangeInput = {}): DescribeSuccess | PlanFailure {
+  const portRequested = input.port !== undefined;
+  const identityRequested = Boolean(input.serverName || input.realityTarget);
+  if (portRequested && identityRequested) return failure('CONFLICTING_OPTIONS');
+  if (!portRequested && !identityRequested) return failure('INBOUND_CHANGE_REQUIRED');
+  if (portRequested && (!Number.isInteger(input.port) || Number(input.port) < 1024 || Number(input.port) > 65535)) return failure('INSTALL_PORT_INVALID');
   if (input.serverName && realityServerNameCode(input.serverName)) return failure('REALITY_TARGET_INVALID');
   if (input.realityTarget && realityTargetCode(input.realityTarget)) return failure('REALITY_TARGET_INVALID');
   if (!isRecord(config)) return failure('INBOUND_NOT_FIRST_INSTALL');
@@ -140,6 +160,24 @@ export function describeInboundChange(config: unknown, input: { inbound?: string
   if (!key) return failure('REALITY_TARGET_KEY_AMBIGUOUS');
   const currentTarget = reality[key];
   if (typeof currentTarget !== 'string') return failure('REALITY_TARGET_KEY_AMBIGUOUS');
+  const currentPort = Number(inbound.port);
+  if (portRequested) {
+    const listenPort = Number(input.port);
+    return {
+      ok: true,
+      selection: {
+        inboundRef: `inbound-${selected.index + 1}`,
+        inboundIndex: selected.index,
+        serverName: names[0],
+        realityTarget: currentTarget,
+        realityKey: key,
+        change: 'port',
+        listenPort,
+        unchanged: listenPort === currentPort,
+        autoPullClients: clientRefs(config, selected.index)
+      }
+    };
+  }
   const serverName = input.serverName ?? names[0];
   const realityTarget = input.realityTarget ?? currentTarget;
   if (realityIdentityCode(serverName, realityTarget)) return failure('REALITY_TARGET_INVALID');
@@ -151,19 +189,26 @@ export function describeInboundChange(config: unknown, input: { inbound?: string
       serverName,
       realityTarget,
       realityKey: key,
+      change: 'identity',
+      listenPort: currentPort,
       unchanged: serverName === names[0] && realityTarget === currentTarget,
       autoPullClients: clientRefs(config, selected.index)
     }
   };
 }
 
-export function buildInboundChange(config: unknown, input: { inbound?: string; serverName?: string; realityTarget?: string } = {}): BuildSuccess | PlanFailure {
+export function buildInboundChange(config: unknown, input: InboundChangeInput = {}): BuildSuccess | PlanFailure {
   const described = describeInboundChange(config, input);
   if (!described.ok) return described;
   if (described.selection.unchanged) return failure('INBOUND_UNCHANGED');
   const next = structuredClone(config) as Record<string, unknown>;
   const inbound = (next.inbounds as Record<string, unknown>[])[described.selection.inboundIndex];
-  const reality = (inbound?.streamSettings as Record<string, unknown>)?.realitySettings as Record<string, unknown>;
+  if (!isRecord(inbound)) return failure('INBOUND_NOT_FIRST_INSTALL');
+  if (described.selection.change === 'port') {
+    inbound.port = described.selection.listenPort;
+    return { ok: true, plan: { ...described.selection, next, canonicalHash: canonicalDigest(next) } };
+  }
+  const reality = (inbound.streamSettings as Record<string, unknown>)?.realitySettings as Record<string, unknown>;
   reality.serverNames = [described.selection.serverName];
   reality[described.selection.realityKey] = described.selection.realityTarget;
   return { ok: true, plan: { ...described.selection, next, canonicalHash: canonicalDigest(next) } };
@@ -184,6 +229,8 @@ export function readLiveInboundIdentity(config: unknown, inboundIndex: number): 
     serverName,
     realityTarget,
     realityKey: key,
+    change: 'identity',
+    listenPort: Number(inbound.port),
     unchanged: false,
     autoPullClients: clientRefs(config, inboundIndex)
   };

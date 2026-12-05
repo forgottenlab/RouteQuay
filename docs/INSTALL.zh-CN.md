@@ -58,7 +58,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -
 
 ## 空机首次安装（`setup`）
 
-通过安装器预检的空主机上，`routequay setup <node> --plan` 只读展示计划；非交互安装必须带 `--apply`。下列参数**仅**用于空机第一次安装。主机上已有 Xray 实例、或本机已记录为已接管节点时，这些参数不会改写服务器上的端口、REALITY 服务器名、目标或密钥；之后的 `setup --apply --port …` 也不会重写已接管入站的端口或 SNI。
+通过安装器预检的空主机上，`routequay setup <node> --plan` 只读展示计划；非交互安装必须带 `--apply`。下列参数**仅**用于空机第一次安装。主机上已有 Xray 实例、或本机已记录为已接管节点时，这些参数不会改写服务器上的端口、REALITY 服务器名、目标或密钥；之后的 `setup --apply --port …` 也不会重写已接管入站的端口或 SNI。已接管首装入站的监听端口改用下文的 `routequay inbound --port`。
 
 | 参数 | 默认值 | 含义 |
 |---|---|---|
@@ -77,12 +77,15 @@ routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com
 
 `setup` **不**修改主机防火墙、SSH 配置或云安全组。安装完成后请自行核对主机防火墙与云规则；若要主机加固，另执行 `routequay harden --plan`。完整说明见 `routequay setup --help`。
 
-## 修改已接管首装入站的 SNI（`inbound`）
+## 修改已接管首装入站（`inbound`）
 
-`routequay inbound <node>` 是另一条命令，用于已经接管的节点。它只更新 RouteQuay 首装入站（标签 `vpncp-reality`）的 `serverNames`（保持恰好一个）和 REALITY 握手目标。配置里如果写的是 `dest`，就改 `dest`。`--plan` 只读。`--plan` 与 `--apply` 不能同时使用。非交互或 `--json` 必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验；应用前还要通过 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查，失败则不改文件。成功应用后会重启 xray，并带回该入站上的每个客户端。重启失败则恢复刚才的配置，不改写这些本地文件。终端只打印路径。监听地址、监听端口、密钥、shortId、flow 和 `minClientVer` 保持不变。其它标签会被拒绝。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`。监听端口不变，因此主机防火墙和云安全组仍由操作员自己核对。期望的身份已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。2026-12-04（Asia/Shanghai），操作员助手在单独的沙箱工作区运行本 PR 的 CLI `61187b0`，`--data-dir` 指向已有检出节点状态，经真实 SSH 到达已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点。没有使用官方安装路径。相同身份的 `--plan` 为 `unchanged`。授权应用到 `www.microsoft.com:443`，再恢复到 `www.cloudflare.com:443`，两台都返回 `inbound-updated`，服务 `active`，`diskMatchesRunning=true`，自动带回为每个客户端写出五种文件。没有客户端握手。实机没有执行 `finish-inbound`、重启失败回滚或失败的 TLS 预检。记录见[测试说明](TESTING.zh-CN.md)。
+`routequay inbound <node>` 是另一条命令，用于已经接管的节点。它可以更新 RouteQuay 首装入站（标签 `vpncp-reality`）的 `serverNames`（保持恰好一个）和 REALITY 握手目标，或者只改监听端口。配置里如果写的是 `dest`，SNI 路径就改 `dest`。`--port` 不能与 `--server-name` 或 `--reality-target` 同时使用。至少给出其中一个。`--plan` 只读。`--plan` 与 `--apply` 不能同时使用。非交互或 `--json` 必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验；改 SNI 或握手目标时，应用前还要通过 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查，失败则不改文件。成功应用后会重启 xray，并带回该入站上的每个客户端。重启失败则恢复刚才的配置，不改写这些本地文件。终端只打印路径。改 SNI 或握手目标时，监听地址、监听端口、密钥、shortId、flow 和 `minClientVer` 保持不变。其它标签会被拒绝。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`，也不创建、覆盖或删除主机防火墙或云安全组规则。期望的身份或监听端口已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。2026-12-04（Asia/Shanghai），操作员助手在单独的沙箱工作区运行本 PR 的 CLI `61187b0`，`--data-dir` 指向已有检出节点状态，经真实 SSH 到达已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点。没有使用官方安装路径。相同身份的 `--plan` 为 `unchanged`。授权应用到 `www.microsoft.com:443`，再恢复到 `www.cloudflare.com:443`，两台都返回 `inbound-updated`，服务 `active`，`diskMatchesRunning=true`，自动带回为每个客户端写出五种文件。没有客户端握手。实机没有执行 `finish-inbound`、重启失败回滚或失败的 TLS 预检。记录见[测试说明](TESTING.zh-CN.md)。
+
+`--port` 只改监听端口，校验与空机 `setup --port` 相同。不改监听地址、私钥、shortId、flow、serverNames、握手目标、客户端标识或 `minClientVer`。计划会写明：先在云安全组追加新端口，先不要删除旧放行；主机防火墙只通过 `routequay harden --plan`（`--apply` 需要另一次明确确认；harden 只追加，旧端口规则可以保留）；然后再 `inbound --apply --port`。新端口确认可用之后，旧端口由操作员自己收紧或删除。这条命令不删除那些规则。2026-12-05（Asia/Shanghai），`inbound --apply --port` 在已接管的 Debian 13 与 Ubuntu 24.04 测试节点上把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，不是空机 `setup --port` 的新默认值；默认仍是 8443。`--port` 没有与 `--server-name` 或 `--reality-target` 同时使用。SNI 与握手目标保持 `www.cloudflare.com` / `www.cloudflare.com:443`。自动带回了该入站上的客户端（Debian 2，Ubuntu 1），终端只打印路径。操作员先在云安全组追加 8444，没有删除已有的 8443 放行。`inbound` 不改云安全组或主机防火墙。Ubuntu 应用后，隔离客户端用新导出完成文档中的出口自检，对 `https://www.gstatic.com/generate_204` 经 HTTP 和 SOCKS 都返回 HTTP 204。Debian 应用后新端口尚未可达；另一次授权的 `routequay harden --apply` 只追加 8444（nftables，没有删除已有的 8443 主机防火墙放行，云安全组不变），退出码 0，状态 `hardened`，随后同一自检经 HTTP 和 SOCKS 都返回 HTTP 204。官方安装路径和实机重启失败回滚没有做。这次记录不重测 SNI 或握手目标。上面 2026-12-04 的记录只覆盖 SNI 与握手目标，没有改监听端口。记录见[测试说明](TESTING.zh-CN.md)。
 
 ```powershell
 routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+routequay inbound example-node --plan --port 8443
 ```
 
 ## 使用命令
@@ -96,6 +99,7 @@ routequay harden example-node --plan
 routequay status example-node
 routequay add-client example-node --plan
 routequay inbound example-node --plan --server-name www.cloudflare.com --reality-target www.cloudflare.com:443
+routequay inbound example-node --plan --port 8443
 routequay group example-node create self
 routequay group example-node add-member self --client inbound-1-client-1
 routequay pull example-node

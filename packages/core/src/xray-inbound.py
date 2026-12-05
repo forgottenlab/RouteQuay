@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Update one first-install REALITY server name and handshake target.
+"""Update one first-install REALITY identity, or only its listen port.
 
 Stdout is only a fixed marker. The document, OpenSSL transcript, and secrets are never printed.
-Restart and rollback follow the add-client writer: copy the previous file, write, restart,
-and restore the previous bytes if xray does not come back.
+A port change skips the TLS pre-check and must not alter any other field. Restart and rollback
+follow the add-client writer: copy the previous file, write, restart, and restore the previous
+bytes if xray does not come back.
 """
 import base64
 import copy
@@ -45,6 +46,37 @@ def target_port(value):
     if port < 1 or port > 65535:
         return None
     return port
+
+
+def port_only_delta(baseline, nxt, inbound_index):
+    """Return the new listen port when that is the only difference, else None."""
+    if not isinstance(baseline, dict) or not isinstance(nxt, dict):
+        return None
+    if not isinstance(inbound_index, int) or isinstance(inbound_index, bool):
+        return None
+    base_inbounds = baseline.get('inbounds')
+    next_inbounds = nxt.get('inbounds')
+    if not isinstance(base_inbounds, list) or not isinstance(next_inbounds, list):
+        return None
+    if inbound_index < 0 or inbound_index >= len(base_inbounds) or inbound_index >= len(next_inbounds):
+        return None
+    base_inbound = base_inbounds[inbound_index]
+    next_inbound = next_inbounds[inbound_index]
+    if not isinstance(base_inbound, dict) or not isinstance(next_inbound, dict):
+        return None
+    if base_inbound.get('tag') != 'vpncp-reality' or next_inbound.get('tag') != 'vpncp-reality':
+        return None
+    old = base_inbound.get('port')
+    new = next_inbound.get('port')
+    if not isinstance(old, int) or isinstance(old, bool) or not isinstance(new, int) or isinstance(new, bool):
+        return None
+    if old == new:
+        return None
+    reduced = copy.deepcopy(nxt)
+    reduced['inbounds'][inbound_index]['port'] = old
+    if reduced != baseline:
+        return None
+    return new
 
 
 def assert_identity_only(baseline, nxt, inbound_index, server_name, reality_target, reality_key):
@@ -244,7 +276,16 @@ def apply_payload(payload):
         raise ApplyError('REFUSED')
     if not safe_path(expected):
         raise ApplyError('REFUSED')
-    assert_identity_only(payload.get('baseline'), payload.get('next'), inbound_index, server_name, reality_target, reality_key)
+    new_port = port_only_delta(payload.get('baseline'), payload.get('next'), inbound_index)
+    if new_port is not None:
+        # Same numeric window as clean-host setup --port. The TLS pre-check stays on the identity path.
+        if new_port < 1024 or new_port > 65535 or port != new_port:
+            raise ApplyError('REFUSED')
+        ssh_port = payload.get('sshPort')
+        if isinstance(ssh_port, int) and not isinstance(ssh_port, bool) and new_port == ssh_port:
+            raise ApplyError('REFUSED')
+    else:
+        assert_identity_only(payload.get('baseline'), payload.get('next'), inbound_index, server_name, reality_target, reality_key)
     local = os.environ.get('ROUTEQUAY_INBOUND_LOCAL') == '1'
     if local:
         if os.path.islink(expected) or not os.path.isfile(expected):
@@ -267,7 +308,9 @@ def apply_payload(payload):
         return 'APPLIED'
     if current != payload.get('baseline'):
         raise ApplyError('REFUSED')
-    check_reality_target(server_name, reality_target)
+    if new_port is None:
+        check_reality_target(server_name, reality_target)
+    ready_port = new_port if new_port is not None else port
     if os.path.lexists(receipt):
         raise ApplyError('REFUSED')
     os.makedirs(receipt, mode=0o700)
@@ -299,7 +342,7 @@ def apply_payload(payload):
     ready = False
     if restarted.returncode == 0:
         for _ in range(30):
-            if service_ready(port):
+            if service_ready(ready_port):
                 ready = True
                 break
             time.sleep(1)

@@ -78,11 +78,16 @@ test('inbound parsing accepts plan, apply, SNI and handshake target, and rejects
   assert.equal(parsed.serverName, 'www.example.com');
   assert.equal(parsed.realityTarget, 'www.example.com:443');
   rejects(() => parseArguments(['inbound', 'node-a', '--plan', '--apply', '--server-name', 'www.example.com']), 'CONFLICTING_OPTIONS');
+  rejects(() => parseArguments(['inbound', 'node-a', '--plan', '--apply', '--port', '8443']), 'CONFLICTING_OPTIONS');
   rejects(() => parseArguments(['inbound', 'node-a', '--plan']), 'INBOUND_CHANGE_REQUIRED');
-  rejects(() => parseArguments(['inbound', 'node-a', '--port', '9443', '--server-name', 'www.example.com']), 'OPTION_NOT_APPLICABLE');
+  rejects(() => parseArguments(['inbound', 'node-a', '--port', '9443', '--server-name', 'www.example.com']), 'CONFLICTING_OPTIONS');
+  rejects(() => parseArguments(['inbound', 'node-a', '--port', '9443', '--reality-target', 'www.example.com:443']), 'CONFLICTING_OPTIONS');
+  rejects(() => parseArguments(['inbound', 'node-a', '--port', 'abc']), 'OPTION_VALUE_INVALID');
   rejects(() => parseArguments(['inbound', 'node-a', '--name', 'client-2', '--server-name', 'www.example.com']), 'OPTION_NOT_APPLICABLE');
   rejects(() => parseArguments(['add-client', 'node-a', '--server-name', 'www.example.com']), 'OPTION_NOT_APPLICABLE');
+  rejects(() => parseArguments(['add-client', 'node-a', '--port', '8443']), 'OPTION_NOT_APPLICABLE');
   assert.equal(parseArguments(['setup', 'node-a', '--plan', '--server-name', 'www.example.org']).serverName, 'www.example.org');
+  assert.equal(parseArguments(['inbound', 'node-a', '--plan', '--port', '8443']).port, 8443);
 });
 
 test('plan is read-only and says the inbound clients will be pulled', () => {
@@ -355,4 +360,220 @@ test('the remote writer refuses other fields, restores on restart failure, and h
   assert.equal(embedded.includes('-tls1_3'), true);
   assert.equal(embedded.includes('ALPN protocol: h2'), true);
   assert.equal(embedded.includes('-verify_hostname'), true);
+});
+
+const nextPort = 10443;
+
+test('port plan is read-only and tells the operator to add the security group before apply', () => {
+  const f = fixture();
+  adopt(f);
+  const before = canonicalDigest(f.probe.config);
+  const result = runAdoption({ command: 'inbound', nodeId: 'a', plan: true, port: nextPort }, f.root, f.transport);
+  assert.equal(result.status, 'planned');
+  assert.equal(result.changed, false);
+  assert.equal(f.calls.apply, 0);
+  assert.equal(canonicalDigest(f.probe.config) === before, true);
+  const plan = result.plan as {
+    action: string; change: string; listenPort: number; autoPull: boolean; preservesPort: boolean; preservesListen: boolean;
+    preservesPrivateKey: boolean; preservesMinClientVer: boolean; changesFirewall: boolean; changesSecurityGroup: boolean;
+    callsHarden: boolean; realityCheck: string; autoPullNote: string; autoPullClients: string[]
+  };
+  assert.equal(plan.action, 'update-inbound');
+  assert.equal(plan.change, 'port');
+  assert.equal(plan.listenPort, nextPort);
+  assert.equal(plan.autoPull, true);
+  assert.equal(plan.preservesPort, false);
+  assert.equal(plan.preservesListen, true);
+  assert.equal(plan.preservesPrivateKey, true);
+  assert.equal(plan.preservesMinClientVer, true);
+  assert.equal(plan.changesFirewall, false);
+  assert.equal(plan.changesSecurityGroup, false);
+  assert.equal(plan.callsHarden, false);
+  assert.equal(plan.realityCheck, 'not-required');
+  assert.deepEqual(plan.autoPullClients, ['inbound-1-client-1', 'inbound-1-client-2']);
+  for (const line of ['云安全组', '先不要删除', 'routequay harden --plan', '只追加', 'inbound --apply --port', '自动带回', '不调用 harden']) {
+    assert.equal(plan.autoPullNote.includes(line), true, line);
+  }
+  const printed = renderHumanResult(result) + JSON.stringify(result);
+  assert.equal(printed.includes('自动带回'), true);
+  assert.equal(safe(printed), true);
+  assert.equal(existsSync(join(f.root, 'local/private/cli-nodes/a/inbound-1-client-1.vless.txt')), false);
+});
+
+test('invalid, busy, and combined port changes are refused before apply', async () => {
+  const f = fixture();
+  adopt(f);
+  const before = canonicalDigest(f.probe.config);
+  await assert.rejects(() => runInbound({ command: 'inbound', nodeId: 'a', to: 'v2rayn', port: nextPort }, f.root, f.transport),
+    (error: unknown) => error instanceof AdoptionError && error.code === 'INBOUND_APPROVAL_REQUIRED' && error.exitCode === 2);
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', plan: true, port: 443 }, f.root, f.transport), 'INSTALL_PORT_INVALID');
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', plan: true, port: 65536 }, f.root, f.transport), 'INSTALL_PORT_INVALID');
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: 25281 }, f.root, f.transport), 'INSTALL_PORT_INVALID');
+  f.probe.sshListenPort = nextPort;
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', plan: true, port: nextPort }, f.root, f.transport), 'INSTALL_PORT_INVALID');
+  delete f.probe.sshListenPort;
+  const busy = capture(() => runAdoption({ command: 'inbound', nodeId: 'a', plan: true, port: 9443 }, f.root, f.transport));
+  assert.equal(busy?.code, 'INSTALL_PORT_IN_USE');
+  assert.equal(busy?.exitCode, 3);
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: nextPort, serverName: 'www.example.com' }, f.root, f.transport), 'CONFLICTING_OPTIONS');
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: nextPort, realityTarget: 'www.example.com:443' }, f.root, f.transport), 'CONFLICTING_OPTIONS');
+  rejects(() => runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: nextPort, inbound: 'inbound-2' }, f.root, f.transport), 'INBOUND_NOT_FIRST_INSTALL');
+  const described = describeInboundChange(f.probe.config, { port: 80 });
+  assert.equal(described.ok, false);
+  if (!described.ok) assert.equal(described.code, 'INSTALL_PORT_INVALID');
+  assert.equal(f.calls.apply, 0);
+  assert.equal(canonicalDigest(f.probe.config) === before, true);
+  const same = runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: 8443 }, f.root, f.transport);
+  assert.equal(same.status, 'unchanged');
+  assert.equal(f.calls.apply, 0);
+  assert.equal(existsSync(join(f.root, 'local/private/cli-nodes/a/inbound-1-client-1.vless.txt')), false);
+});
+
+test('apply changes only the listen port, pulls clients, and prints no secrets', () => {
+  const f = fixture();
+  adopt(f);
+  const before = structuredClone(f.probe.config);
+  f.transport.applyInbound = (_target, payload) => {
+    f.calls.apply += 1;
+    f.probe.config = payload.next as typeof f.probe.config;
+    f.probe.listeners = [`*:${nextPort}`, '*:9443'];
+    return { status: 'ROUTEQUAY_INBOUND_APPLIED' };
+  };
+  const result = runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: nextPort }, f.root, f.transport);
+  assert.equal(result.status, 'inbound-updated');
+  assert.equal(f.calls.apply, 1);
+  const inbound = f.probe.config.inbounds[0];
+  assert.equal(inbound.port, nextPort);
+  assert.equal(inbound.listen, '0.0.0.0');
+  const restored = structuredClone(f.probe.config);
+  restored.inbounds[0].port = 8443;
+  assert.equal(canonicalDigest(restored) === canonicalDigest(before), true);
+  assert.equal(inbound.streamSettings.realitySettings.privateKey, privateKey);
+  assert.equal(inbound.streamSettings.realitySettings.minClientVer, '26.3.27');
+  assert.deepEqual(inbound.streamSettings.realitySettings.serverNames, ['www.example.org']);
+  assert.equal(inbound.streamSettings.realitySettings.target, 'www.example.org:443');
+  assert.equal(inbound.settings.clients[0].id, existingId);
+  assert.equal(f.probe.config.inbounds[1].port, 9443);
+  const directory = join(f.root, 'local/private/cli-nodes/a');
+  for (const ref of ['inbound-1-client-1', 'inbound-1-client-2']) {
+    const vless = readFileSync(join(directory, `${ref}.vless.txt`), 'utf8');
+    const mihomo = readFileSync(join(directory, `${ref}.mihomo-profile.yaml`), 'utf8');
+    const sing = readFileSync(join(directory, `${ref}.sing-box.json`), 'utf8');
+    assert.match(vless, /@a\.example\.org:10443\?/);
+    assert.doesNotMatch(vless, /@a\.example\.org:8443\?/);
+    assert.match(mihomo, /\n\s*port: 10443\n/);
+    assert.doesNotMatch(mihomo, /\n\s*port: 8443\n/);
+    assert.match(sing, /"server_port": 10443/);
+    assert.doesNotMatch(sing, /"server_port": 8443/);
+  }
+  assert.equal(existsSync(join(directory, 'inbound-2-client-1.vless.txt')), false);
+  assert.equal(existsSync(join(directory, 'inbound-change.local.json')), false);
+  const printed = JSON.stringify(result) + renderHumanResult(result);
+  assert.equal(safe(printed), true);
+  assert.equal(printed.includes('inbound-1-client-1.vless.txt'), true);
+  assert.equal(printed.includes('vless://'), false);
+});
+
+test('port restart failure rolls back and a landed port only refreshes local files', () => {
+  const f = fixture();
+  adopt(f);
+  const before = canonicalDigest(f.probe.config);
+  f.transport.applyInbound = () => ({ status: 'ROUTEQUAY_INBOUND_RESTORED', remoteExit: 1 });
+  const restored = capture(() => runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: nextPort }, f.root, f.transport));
+  assert.equal(restored?.code, 'INBOUND_CHANGE_RESTORED');
+  assert.equal(restored?.exitCode, 4);
+  assert.equal(canonicalDigest(f.probe.config) === before, true);
+  assert.equal(existsSync(join(f.root, 'local/private/cli-nodes/a/inbound-change.local.json')), false);
+  assert.equal(existsSync(join(f.root, 'local/private/cli-nodes/a/inbound-1-client-1.vless.txt')), false);
+  assert.equal(safe(JSON.stringify(restored)), true);
+  const landed = fixture();
+  adopt(landed);
+  const baseline = canonicalDigest(landed.probe.config);
+  const built = buildInboundChange(landed.probe.config, { port: nextPort });
+  assert.equal(built.ok, true);
+  if (!built.ok) return;
+  landed.probe.config = built.plan.next as typeof landed.probe.config;
+  landed.probe.listeners = [`*:${nextPort}`, '*:9443'];
+  const journal = { schemaVersion: 'routequay-inbound-change-v1', id: 'ab'.repeat(16), nodeId: 'a', baselineCanonical: baseline,
+    expectedCanonical: built.plan.canonicalHash, inboundIndex: 0, configPath: '/usr/local/etc/xray/config.json', port: nextPort,
+    serverName: 'www.example.org', realityTarget: 'www.example.org:443', realityKey: 'target', change: 'port' };
+  writeFileSync(join(landed.root, 'local/private/cli-nodes/a/inbound-change.local.json'), JSON.stringify(journal), { mode: 0o600 });
+  const preview = runAdoption({ command: 'inbound', nodeId: 'a', plan: true, port: 8443 }, landed.root, landed.transport);
+  assert.equal((preview.plan as { action: string; change: string; autoPull: boolean }).action, 'finish-inbound');
+  assert.equal((preview.plan as { change: string }).change, 'port');
+  assert.equal((preview.plan as { autoPull: boolean }).autoPull, true);
+  assert.equal(renderHumanResult(preview).includes('配置已在服务器上'), true);
+  assert.equal(renderHumanResult(preview).includes('手工删除'), false);
+  const result = runAdoption({ command: 'inbound', nodeId: 'a', apply: true, port: nextPort }, landed.root, landed.transport);
+  assert.equal(result.status, 'inbound-updated');
+  assert.equal(landed.calls.apply, 0);
+  assert.equal(landed.probe.config.inbounds[0].port, nextPort);
+  const vless = readFileSync(join(landed.root, 'local/private/cli-nodes/a/inbound-1-client-1.vless.txt'), 'utf8');
+  assert.match(vless, /@a\.example\.org:10443\?/);
+  assert.equal(existsSync(join(landed.root, 'local/private/cli-nodes/a/inbound-change.local.json')), false);
+  assert.equal(safe(JSON.stringify(result) + renderHumanResult(result)), true);
+});
+
+test('the remote writer accepts a port-only change and still refuses every other field', () => {
+  const scriptPath = fileURLToPath(new URL('../../../packages/core/src/xray-inbound.py', import.meta.url));
+  const directory = mkdtempSync(join(tmpdir(), 'routequay-inbound-port-'));
+  const config = baseConfig();
+  const path = join(directory, 'config.json');
+  writeFileSync(path, `${JSON.stringify(config)}\n`, { mode: 0o600 });
+  const built = buildInboundChange(config, { port: nextPort });
+  assert.equal(built.ok, true);
+  if (!built.ok) return;
+  let receiptCount = 0;
+  const run = (next: unknown, env: Record<string, string>, port = nextPort, sshPort?: number) => {
+    const receipt = join(directory, `receipt-${receiptCount += 1}`);
+    const payload = { jobId: 'cd'.repeat(16), inboundIndex: 0, port, configPath: path, baseline: config, next,
+      serverName: 'www.example.org', realityTarget: 'www.example.org:443', realityKey: 'target', receiptDir: receipt,
+      ...(sshPort === undefined ? {} : { sshPort }) };
+    return spawnSync('python3', [scriptPath], { encoding: 'utf8', env: { ...process.env, ROUTEQUAY_INBOUND_LOCAL: '1',
+      ROUTEQUAY_INBOUND_SKIP_TLS: '1', ROUTEQUAY_INBOUND_PAYLOAD: Buffer.from(JSON.stringify(payload)).toString('base64'), ...env } });
+  };
+  const original = createHash('sha256').update(readFileSync(path)).digest('hex');
+  const low = structuredClone(built.plan.next) as { inbounds: Array<{ port: number }> };
+  low.inbounds[0].port = 443;
+  assert.equal(run(low, {}, 443).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  assert.equal(run(built.plan.next, {}, nextPort, 10443).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  const rotated = structuredClone(built.plan.next) as { inbounds: Array<{ listen: string; settings: { clients: Array<{ id: string; flow: string }> }; streamSettings: { realitySettings: { privateKey: string; minClientVer: string; serverNames: string[] } } }> };
+  rotated.inbounds[0].streamSettings.realitySettings.privateKey = 'm'.repeat(43);
+  assert.equal(run(rotated, {}).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  rotated.inbounds[0].streamSettings.realitySettings.privateKey = privateKey;
+  rotated.inbounds[0].streamSettings.realitySettings.minClientVer = '0';
+  assert.equal(run(rotated, {}).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  rotated.inbounds[0].streamSettings.realitySettings.minClientVer = '26.3.27';
+  rotated.inbounds[0].listen = '127.0.0.1';
+  assert.equal(run(rotated, {}).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  rotated.inbounds[0].listen = '0.0.0.0';
+  rotated.inbounds[0].settings.clients[0].id = otherId;
+  assert.equal(run(rotated, {}).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  rotated.inbounds[0].settings.clients[0].id = existingId;
+  rotated.inbounds[0].streamSettings.realitySettings.serverNames = ['www.example.com'];
+  assert.equal(run(rotated, {}).stdout, 'ROUTEQUAY_INBOUND_REFUSED\n');
+  assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex') === original, true);
+  const restored = run(built.plan.next, { ROUTEQUAY_INBOUND_RESTART_FAIL: '1' });
+  assert.equal(restored.stdout, 'ROUTEQUAY_INBOUND_RESTORED\n');
+  assert.equal(restored.stderr, '');
+  assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex') === original, true);
+  const bin = join(directory, 'bin');
+  mkdirSync(bin);
+  const openssl = join(bin, 'openssl');
+  writeFileSync(openssl, '#!/bin/sh\necho secret-openssl-transcript\nexit 1\n', { mode: 0o700 });
+  const applied = run(built.plan.next, { ROUTEQUAY_INBOUND_SKIP_TLS: '', PATH: `${bin}:${process.env.PATH ?? ''}` });
+  assert.equal(applied.stdout, 'ROUTEQUAY_INBOUND_APPLIED\n');
+  assert.equal(`${applied.stdout}${applied.stderr}`.includes('secret-openssl-transcript'), false);
+  assert.equal(`${applied.stdout}${applied.stderr}`.includes(privateKey), false);
+  assert.equal(`${applied.stdout}${applied.stderr}`.includes(existingId), false);
+  const after = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(after.inbounds[0].port, nextPort);
+  assert.equal(after.inbounds[0].listen, '0.0.0.0');
+  assert.equal(after.inbounds[0].streamSettings.realitySettings.privateKey, privateKey);
+  assert.equal(after.inbounds[0].streamSettings.realitySettings.minClientVer, '26.3.27');
+  assert.deepEqual(after.inbounds[0].streamSettings.realitySettings.serverNames, ['www.example.org']);
+  assert.equal(after.inbounds[0].streamSettings.realitySettings.target, 'www.example.org:443');
+  assert.equal(after.inbounds[0].settings.clients[0].id, existingId);
+  assert.equal(after.inbounds[0].settings.clients[0].flow, 'xtls-rprx-vision');
+  assert.equal(after.inbounds[1].port, 9443);
 });

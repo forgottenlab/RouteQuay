@@ -11,7 +11,9 @@
 - 2026-11-23 复测了 FlClash 0.9.4 对官方 profile 的文件导入（两台验收节点的延迟测试成功）、Shadowrocket 的导入，以及 sing-box 1.14.4 对 Xray 26.11.9 的 REALITY 握手。结果与边界见下文同名小节，不扩大发行版范围，也不改写更早的安装验收。
 - 2026-11-28（Asia/Shanghai，13:18–13:19）：检出目录中的 CLI 在一台 Debian 测试节点上执行 `add-client --apply`，退出码 0，结果为 `client-added`。官方路径上的 `add-client` 没有重测，Ubuntu 没有执行，本机分组也没有在真实 SSH 主机上执行。
 - 2026-11-30：同一类检出 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，结果为 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过，已有客户端经出口自检返回 `204`。Ubuntu 的 `harden --apply` 尚未执行。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
-- 2026-12-04（Asia/Shanghai）：操作员助手用本 PR 的 CLI（`61187b0`），从单独的沙箱工作区运行，`--data-dir` 指向已有检出节点状态，对已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点执行了 `inbound` 的只读 `--plan`、授权 `--apply`（先到 `www.microsoft.com:443`，再回到 `www.cloudflare.com:443`）和随后的 `status`。这不是 GitHub Actions 的 Linux check，也不是本地夹具。官方安装路径没有使用。没有客户端握手。详见下文「2026-12-04 `inbound` 实机 SSH」。
+- 2026-12-04（Asia/Shanghai）：操作员助手用本 PR 的 CLI（`61187b0`），从单独的沙箱工作区运行，`--data-dir` 指向已有检出节点状态，对已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点执行了 `inbound` 的只读 `--plan`、授权 `--apply`（先到 `www.microsoft.com:443`，再回到 `www.cloudflare.com:443`）和随后的 `status`。这不是 GitHub Actions 的 Linux check，也不是本地夹具。官方安装路径没有使用。没有客户端握手，也没有改监听端口。详见下文「2026-12-04 `inbound` 实机 SSH」。
+- 2026-12-05（Asia/Shanghai）：已接管的 Debian 13 与 Ubuntu 24.04 测试节点上执行了 `routequay inbound --apply --port`，把标签 `vpncp-reality` 的监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。这不是 GitHub Actions 的 Linux check，也不是本地夹具。官方安装路径没有使用。没有实机重启失败回滚，也没有重测 SNI 或握手目标。详见下文「2026-12-05 `inbound --port` 实机 SSH」。
+- `inbound --port` 的本地 mock 和 `python3` 夹具不连接真实 SSH。GitHub Actions 的 Linux check 跑的是同一套夹具，不能代替 2026-12-05 的实机，也不能把那次实机写成已经覆盖官方安装路径或重启失败回滚。详见下文「入站监听端口」。
 - Debian 曾出现旧公网 IP 的特定连接路径问题。通过合法更换公网 IP 并进行 SSH 主机身份验证后，完成端到端代理验证。旧 IP 的最终丢包位置及根因未被证明。
 - 新增 endpoint 更新、安全 journal 校验、并发 export 与节点锁清理逻辑完成本地测试和针对性独立复审。
 - 操作员配置里的 `ssh.configPath`（`ssh -F`）和节点 `identityFile`（`ssh -i` 与 `IdentitiesOnly=yes`）由本地参数测试覆盖。这些测试不启动 ssh，不读取私钥字节，也不连接远程主机。配置文件或密钥路径缺失、是符号链接、为空、过大，或在 POSIX 上对组/其他用户可读时，在启动 ssh 之前失败，输出只有错误码。模板本身不包含这两项路径，避免 `init-config` 把示例路径传给 ssh。另有一次实机 `status` 省略 `identityFile`，由 OpenSSH 默认密钥或 ssh-agent 完成认证并成功。那次是真实 SSH，不能由本项本地参数测试代替。见下文 2026-11-28 至 2026-11-30 的记录。
@@ -120,6 +122,18 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 `routequay inbound <node>` 的本地 mock 传输和 `python3` 夹具不连接真实 SSH，也不在验收用的 Ubuntu / Debian VPS 上执行。`--plan` 不写远端配置，也不重启服务。非交互且没有 `--apply` 时返回 `INBOUND_APPROVAL_REQUIRED`。`--plan` 与 `--apply` 同时出现时返回 `CONFLICTING_OPTIONS`。主机名和 `host:port` 沿用空机安装的校验。OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查失败时不写入配置。应用只改 `serverNames`（保持恰好一个）以及已经存在的 `target` 或 `dest`。标签不是 `vpncp-reality` 的入站会被拒绝。重启失败时恢复原配置。成功应用后的导出文件使用新的 SNI。终端和 JSON 不包含 UUID、私钥或 `vless://`。这些夹具不代替下文 2026-12-04 的实机 SSH。重启失败回滚和预检失败在实机里没有做，仍只由这些夹具覆盖。
 
+## 入站监听端口
+
+`routequay inbound <node> --port` 与上一节共用同一条命令，但不能在同一次调用里同时给出 `--port` 和 `--server-name` 或 `--reality-target`。同时给出时返回 `CONFLICTING_OPTIONS`（退出码 2）。一个都不给时仍是 `INBOUND_CHANGE_REQUIRED`（退出码 2）。
+
+这条路径只接受标签 `vpncp-reality`。端口校验与空机 `setup --port` 相同：1024–65535，不能是 SSH 端口，也不能是当前已经在监听的其他端口。只改该入站的监听端口。监听地址、私钥、shortId、flow、serverNames、`target` 或 `dest`、客户端 UUID 和 `minClientVer` 不变。不接受原始 JSON。
+
+`--plan` 只读，不写远端配置，也不重启服务。说明里会要求：先在云安全组追加新端口，先不要删除旧放行；主机防火墙只通过已有的 `routequay harden --plan`（`--apply` 需要另一次明确确认；harden 只追加，旧端口规则可以保留）；然后再 `inbound --apply --port`。新端口确认可用之后，旧端口由操作员自己收紧或删除。命令不调用 `harden`，也不创建、覆盖或删除云安全组或主机防火墙规则。
+
+非交互且没有 `--apply` 时返回 `INBOUND_APPROVAL_REQUIRED`。成功应用后重启 xray；重启失败时恢复原配置，并且不留下导出文件。成功后的导出使用新端口。终端和 JSON 不包含 UUID、私钥或 `vless://`。期望的监听端口已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。
+
+这些是本地 mock 传输和 `python3` 夹具。它们不连接真实 SSH。GitHub Actions 的 Linux check 执行的是仓库里的同一套检查，不能把夹具通过写成实机已经改过端口。2026-12-04 的实机 SSH 只覆盖 SNI 与握手目标。2026-12-05 的监听端口实机见下文「2026-12-05 `inbound --port` 实机 SSH」。重启失败回滚在实机里没有做，仍只由这些夹具覆盖。
+
 ## 2026-12-04 `inbound` 实机 SSH
 
 本节记录 2026-12-04（Asia/Shanghai）操作员助手用本 PR 的 CLI（`61187b0`）做过的真实 SSH 计划、应用和恢复。程序从单独的沙箱工作区运行，`--data-dir` 指向已有检出目录里的节点状态，不是官方安装路径，也不是官方 `routequay` 数据目录。这不是 GitHub Actions 的 Linux check（run `47328765192`，同日 19:50:19–19:50:42 Asia/Shanghai，提交 `61187b0`，结论为成功），也不是上一节的本地 mock / `python3` 夹具。夹具仍然不连接 SSH。本文不写广域网地址、节点别名、操作员机器路径、UUID、私钥或 `vless://`。
@@ -148,7 +162,33 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 - 客户端代理握手，以及经本机客户端端口的 curl。操作员的系统代理保持原样。
 - 实机 `finish-inbound`（服务器已经是目标身份、只需要刷新本地文件时的 `--apply`）。恢复之后，对当前身份的 `--plan` 是 `unchanged`。
 - 重启失败回滚，以及实机 TLS 预检失败。这两项只有夹具。
-- 监听端口变更，以及由这条命令调用 `harden`。`setup` 和 `add-client` 在已接管节点上仍然不改 SNI 或握手目标。
+- 监听端口变更。这次实机没有执行 `inbound --port`。端口变更的实机记录见下文「2026-12-05 `inbound --port` 实机 SSH」。`setup` 和 `add-client` 在已接管节点上仍然不改 SNI、握手目标或监听端口。这条命令也不调用 `harden`。
+
+## 2026-12-05 `inbound --port` 实机 SSH
+
+本节记录 2026-12-05（Asia/Shanghai）在已接管测试节点上做过的 `routequay inbound --apply --port`。`--plan` 与 `--apply` 的确认方式与 `setup`、`add-client` 和 `harden` 相同。`--port` 没有与 `--server-name` 或 `--reality-target` 同时使用。这不是 GitHub Actions 的 Linux check（提交 `faa4395f4898ea38d49429de9ac52531677d3f4d` 上的 job `check`，run `47486690616`，结论为成功，只重复仓库夹具），也不是「入站监听端口」一节的本地 mock / `python3` 夹具。夹具仍然不连接 SSH。本文不写广域网地址、节点别名、操作员机器路径、来源网段、UUID、私钥或 `vless://`。
+
+两台已接管的测试节点都经真实 SSH 到达。入站标签都是 `vpncp-reality`。两台都是 `managed`，服务 `active`，Xray 26.11.9：
+
+- Debian 13，该入站上 2 个客户端。
+- Ubuntu 24.04，该入站上 1 个客户端。
+
+`inbound --apply --port` 把监听端口从 8443 改到 8444。8444 只是这次核实过的监听端口，不是空机 `setup --port` 的新默认值；默认仍是 8443。SNI 与握手目标保持不变，仍是 `www.cloudflare.com` / `www.cloudflare.com:443`。
+
+应用之后，该入站上的客户端被自动带回（Debian 2，Ubuntu 1）。终端只打印路径。
+
+操作员先在云安全组追加 8444，没有删除已有的 8443 放行。`inbound` 不创建、不覆盖、不删除云安全组或主机防火墙规则。
+
+- Ubuntu：监听端口应用之后，隔离客户端使用新的导出，完成文档中的出口自检。目标是 `https://www.gstatic.com/generate_204`，经 HTTP 和 SOCKS 都返回 HTTP 204。
+- Debian：监听端口应用之后，新端口当时还不可达。另一次明确授权的 `routequay harden --apply` 只追加 8444，后端是 nftables，没有删除已有的 8443 主机防火墙放行，云安全组不变。该次应用退出码 0，状态 `hardened`。随后同一出口自检经 HTTP 和 SOCKS 都返回 HTTP 204。
+
+两台节点都留在 8444，没有改回 8443。
+
+这次没有覆盖：
+
+- 官方安装路径。
+- 实机重启失败回滚。这项仍只有夹具。
+- SNI 或握手目标变更。这次没有重测；2026-12-04 的记录仍然只覆盖那条路径。
 
 ## 主机加固
 
@@ -160,7 +200,7 @@ Xray 端口来自夹具配置里的托管入站。回环地址上的入站不计
 
 应用回归使用 Python 夹具和 CLI 假 SSH 传输。用例覆盖应用后服务异常、探测失败、仍有待执行动作、部分变更及沙箱恢复故障。应用失败时保留受信任的错误码和 blocker，`changed: true` 表示已确认有变更，`false` 表示已确认没有剩余变更，`null` 表示无法确认是否发生变更。失败状态 `unknown` 也可与 `changed: true` 同时出现，表示已知有变更、最终状态仍待核对。`rollback: verified` 指本次配置恢复已经验证，先前追加的防火墙变更仍可能保留。终端和 JSON 使用相同的状态、错误码和退出码。
 
-这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异。本地夹具不代表已经在 VPS 上执行过这套默认。2026-11-30 的 Debian 检出 CLI 记录见下文；那一次 `--apply` 的结果是 `partial`。Ubuntu 的 `--apply` 仍未执行。
+这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异。本地夹具不代表已经在 VPS 上执行过这套默认。2026-11-30 的 Debian 检出 CLI 记录见下文；那一次 `--apply` 的结果是 `partial`。2026-12-05 的 Debian 监听端口记录里另有一次授权的 `harden --apply`，只追加当时的新端口，退出码 0，状态 `hardened`。那次不改写 2026-11-30 的 `partial`。见「2026-12-05 `inbound --port` 实机 SSH」。Ubuntu 的 `--apply` 仍未执行。
 
 ### 2026-11-28 主机加固本地检查
 
@@ -198,7 +238,8 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 - 不代表已经验证长期稳定性、全部网络运营商或高负载吞吐。
 - 不代表实验性的 Web 管理功能达到可发布质量。
 - 本地模拟通过不等于远端实机测试重新执行。v0.1.0 不新增实机记录。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu；Ubuntu 也没有这次的 `add-client --apply`。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。沙箱重启窗口仍是尚未单独证明的解释。Ubuntu 的 `harden --apply` 尚未执行。本机分组没有真实 SSH 记录。普通 `ping` 不是出口自检的结论。文档里的本地端口写成 `端口`，不是官方默认。
-- 2026-12-04 的 `inbound` 实机 SSH 只覆盖检出数据根上的计划、应用和恢复。它不覆盖官方安装路径、客户端握手、实机 `finish-inbound`、重启失败回滚或实机 TLS 预检失败。它也不表示 `inbound` 会改监听端口或调用 `harden`。GitHub Actions 的 Linux check 不能代替这次 SSH。
+- 2026-12-04 的 `inbound` 实机 SSH 只覆盖检出数据根上的 SNI 与握手目标计划、应用和恢复。它不覆盖官方安装路径、客户端握手、实机 `finish-inbound`、重启失败回滚或实机 TLS 预检失败。它也没有改监听端口，也不调用 `harden`。GitHub Actions 的 Linux check 不能代替这次 SSH。
+- 2026-12-05 的 `inbound --apply --port` 把已接管的 Debian 13 与 Ubuntu 24.04 测试节点上标签 `vpncp-reality` 的监听端口从 8443 改到 8444，并留在 8444。8444 不是空机 `setup --port` 的默认值，默认仍是 8443。这次不覆盖官方安装路径，也不覆盖重启失败回滚，也不重测 SNI 或握手目标。`inbound` 没有改云安全组或主机防火墙。Debian 上另一次授权的 `harden --apply` 只追加了这次新端口的主机防火墙放行，退出码 0，状态 `hardened`，没有删除已有的 8443 主机防火墙放行，云安全组不变。2026-11-30 那次 Debian `harden --apply` 仍是 `partial`，不要把两次写成同一次。Ubuntu 的 `harden --apply` 在这次记录里没有执行。本地夹具不能代替这次实机，这次实机也不能代替尚未发生的重启失败回滚。
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。
 
