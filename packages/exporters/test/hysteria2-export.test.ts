@@ -49,7 +49,7 @@ test('Mihomo pins a supplied certificate fingerprint without skipping verificati
   assert.equal(yaml.includes(fingerprint), true);
 });
 
-test('dual Mihomo profile keeps REALITY ML-KEM and verifies the Hysteria2 certificate', () => {
+test('dual Mihomo profile keeps REALITY ML-KEM and omits fingerprint unless the caller supplies one', () => {
   const yaml = renderMihomoDualProfile(reality(), hysteria());
   assert.match(yaml, /TCP\/REALITY/);
   assert.match(yaml, /UDP\/Hysteria2/);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { managedXrayListeners, managedXrayPorts } from '../src/host-harden.ts';
@@ -75,6 +75,38 @@ test('a multi-attribute subject still matches its IP SAN and DNS SAN', () => {
   const pem = readHysteriaMaterial(cert, key, 'hy2.example.test').certificatePem;
   assert.match(hysteriaCertificateFingerprint(pem), /^[0-9a-f]{64}$/);
   assert.throws(() => hysteriaCertificateFingerprint(readHysteriaMaterial(cert, key, 'hy2.example.test').keyPem), (error: unknown) => error instanceof HysteriaConfigError && error.code === 'HYSTERIA2_CERT_UNAVAILABLE');
+});
+
+test('the adoption probe pins the leaf DER and does not open a key or a symlink', () => {
+  const source = readFileSync(new URL('../src/xray-adoption-probe.py', import.meta.url), 'utf8');
+  const helper = source.slice(0, source.indexOf('def probe('));
+  const dir = mkdtempSync(join(tmpdir(), 'rq-hy2-probe-'));
+  const cert = join(dir, 'leaf.crt');
+  const key = join(dir, 'leaf.key');
+  const link = join(dir, 'leaf.link');
+  const result = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+    '-days', '30', '-subj', '/CN=192.0.2.10/O=RouteQuay Fixture/C=US',
+    '-addext', 'subjectAltName=IP:192.0.2.10'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  symlinkSync(cert, link);
+  const script = `${helper}
+import json, sys
+config = {'inbounds': [{'tag': 'vpncp-hysteria2', 'protocol': 'hysteria', 'streamSettings': {'tlsSettings': {'certificates': [{'certificateFile': sys.argv[1]}]}}}]}
+print(json.dumps({
+  'cert': certificate_fingerprint(open(sys.argv[2], encoding='utf-8').read()),
+  'key': certificate_fingerprint(open(sys.argv[3], encoding='utf-8').read()),
+  'file': read_hysteria_certificate_fingerprint(config),
+  'link': read_hysteria_certificate_fingerprint({'inbounds': [{'tag': 'vpncp-hysteria2', 'protocol': 'hysteria', 'streamSettings': {'tlsSettings': {'certificates': [{'certificateFile': sys.argv[4]}]}}}]})
+}))
+`;
+  const ran = spawnSync('python3', ['-c', script, cert, cert, key, link], { encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr);
+  const parsed = JSON.parse(ran.stdout) as { cert: string | null; key: string | null; file: string | null; link: string | null };
+  const leaf = hysteriaCertificateFingerprint(readFileSync(cert, 'utf8'));
+  assert.equal(parsed.cert, leaf);
+  assert.equal(parsed.file, leaf);
+  assert.equal(parsed.key, null);
+  assert.equal(parsed.link, null);
 });
 
 test('redacts hysteria2 URIs and auth fields', () => {
