@@ -118,7 +118,7 @@ routequay init-config
 
 `--to` 还可以是 `hysteria2`、`hysteria2-qr`、`mihomo-dual`。这三种和其它导出一样可以单独再执行。内容相同则保留；内容不同是 `OUTPUT_EXISTS`，不要删掉已有文件再重试。`pull` 才会覆盖同名现行文件。Hysteria2 用户引用是 `hysteria2-N-user-N`，用 `--hysteria2-user` 选择。分组仍然只用 `inbound-N-client-N`。不要打开这些导出文件。
 
-Mihomo 的 Hysteria2 出站用 `fingerprint` 固定证书。`skip-cert-verify` 必须保持 false。不要改成 true，也不要写已经从该出站移除的 ca 或 ca-str。安装或 `hysteria2 --apply` 会记下当时服务器证书的指纹。操作员要改用另一张证书时，在 export 或 pull 上加 `--hysteria2-ca`，路径由操作员给出。不要把证书内容贴进对话。还没有用这个字段做过实机客户端握手。
+Mihomo 的 Hysteria2 出站用 `fingerprint` 固定证书。`skip-cert-verify` 必须保持 false。不要改成 true，也不要写已经从该出站移除的 ca 或 ca-str。默认的 `export --to mihomo-dual`、`pull` 和 apply 带回使用探测到的服务器叶子证书的 SHA-256，不要为了默认指纹去加 `--hysteria2-ca`。没有 `fingerprint` 的旧文件与新导出不同：`export` 返回 `OUTPUT_EXISTS`，不要删掉旧文件再重试；要覆盖成带指纹的文件再执行 `pull`。操作员要改钉另一张证书时，才在 export 或 pull 上加 `--hysteria2-ca`，或在 `hysteria2` 上加 `--ca`，路径由操作员给出。不要把证书内容贴进对话。还没有用这个字段做过实机客户端握手。
 
 `harden` 只做三件事：按来源限制的主机防火墙、SSH 仅密钥，以及 Xray 的 systemd 沙箱。防火墙优先 nftables；只有 ufw 或 firewalld 已经是活动防火墙时才改用它。只追加操作员给出的网段，不删除已有放行。网段来自操作员这次给出的 `--cidr`，或本机配置里已经写好的 `allowCidrs`。不要编造网段，也不要使用文档里的保留地址。当前 SSH 来源没有被覆盖时，命令会拒绝，不要改用别的办法继续。云安全组不创建、不覆盖、不删除。`harden` 不安装 Fail2ban，也不配置 CrowdSec、AppArmor、AIDE、auditd、Netdata、Prometheus 或 Grafana。
 

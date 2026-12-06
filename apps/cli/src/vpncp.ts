@@ -20,7 +20,7 @@ export const help = `routequay — 通过 OpenSSH 接管现有 Xray
 
   routequay setup <node> [--ssh <Host>] [--plan | --apply] [--port 8443] [--json]
   routequay setup <node> [--stack reality|hysteria2|reality+hysteria2] [--hysteria2-port <n>] [--hysteria2-server-name <域名>] [--hysteria2-cert <文件>] [--hysteria2-key <文件>] [--hysteria2-name <email>]
-  routequay hysteria2 <node> [--plan | --apply] --port <n> --server-name <域名> --cert <文件> --key <文件> [--user <email>]
+  routequay hysteria2 <node> [--plan | --apply] --port <n> --server-name <域名> --cert <文件> --key <文件> [--user <email>] [--ca <证书>]
   routequay harden <node> [--ssh <Host>] [--cidr <网段>] [--plan | --apply] [--json]
   routequay status <node> [--ssh <Host>] [--json]
   routequay endpoint <node> --host <new-host> [--json]
@@ -58,7 +58,7 @@ Hysteria2 需要操作员提供的证书文件和域名。不申请 ACME，也�
 已接管节点上追加 Hysteria2 使用 routequay hysteria2，不要用 setup。--plan 只读。非交互或 --json 必须带 --apply。这条命令不改已有 REALITY 入站，不调用 harden，也不创建、覆盖或删除云安全组。先在云安全组追加 UDP 端口，不要删除已有 TCP 放行。主机防火墙仍只通过 harden --plan；harden --apply 需要另一次确认，并且只追加。
 --to hysteria2 写本地 URI 文件。--to hysteria2-qr 写离线二维码 PNG。--to mihomo-dual 写一份同时包含 TCP/REALITY 与 UDP/Hysteria2 的 Mihomo profile，组类型是 select。引用是 hysteria2-N-user-N，用 --hysteria2-user 选择。分组仍然只用 inbound-N-client-N。
 这三种导出与其它 --to 一样：内容相同则保留，内容不同则返回 OUTPUT_EXISTS，不覆盖。pull 会覆盖同名现行文件。已有文件不会再被报成 EXPORT_FORMAT_UNSUPPORTED。
-Mihomo 当前的 Hysteria2 出站用 fingerprint 做证书固定，ca 和 ca-str 已从该出站去掉。skip-cert-verify 保持 false。安装或 hysteria2 --apply 会把当时的服务器证书指纹写进 profile。之后的 export 或 pull 可以加 --hysteria2-ca，改用另一张证书（例如私有 CA）的 SHA-256。终端仍然只打印路径。
+Mihomo 当前的 Hysteria2 出站用 fingerprint 做证书固定，ca 和 ca-str 已从该出站去掉。skip-cert-verify 保持 false。默认的 export、pull，以及安装或 hysteria2 --apply 的带回，使用探测读到的服务器证书（Xray 正在使用的叶子证书）的 SHA-256，不需要 --hysteria2-ca。早先写成、没有 fingerprint 的文件与新内容不同：export 返回 OUTPUT_EXISTS，不覆盖；要换成带指纹的文件再执行 pull。--hysteria2-ca 或 hysteria2 --ca 只改这一次所钉的证书。终端仍然只打印路径。
 endpoint 仅显式更新已接管节点的连接地址；使用原地址的可信 SSH 主机密钥，要求配置及运行状态一致。
 endpoint 不改已有本地文件，也不改 SSH 配置和历史安装日志。
 需要新地址的现行文件时再执行 pull。pull 会覆盖节点目录里的同名现行文件。
