@@ -39,7 +39,7 @@ RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，�
 | 显式更新公网地址并保留 SSH 主机身份 | 已实现并测试 |
 | SSH 身份保护、事务恢复和本地状态保护 | 已实现，存在明确使用边界 |
 | 主机加固（`harden`） | 显式 `--plan` / `--apply`。来源限制的主机防火墙（nftables；仅当 ufw 或 firewalld 已是活动防火墙时改用它）、SSH 仅密钥，以及 Xray systemd 沙箱。操作员网段只追加。云安全组不修改。`setup` 不调用这条命令。2026-11-30：检出目录中的 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，退出码 3，`partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过。Ubuntu 的 `--apply` 尚未执行。见[使用后自检](docs/CHECKLIST.zh-CN.md) |
-| 可选 Hysteria2（`setup --stack`、`hysteria2`） | 默认仍是 VLESS/REALITY。显式 `reality+hysteria2` 或 `hysteria2` 才在同一个 Xray 26.11.9 进程里增加 UDP/Hysteria2。证书和域名由操作员提供，不申请 ACME。导出是本地文件，终端只打印路径。`harden` 只追加 UDP 放行。没有 Hysteria2 实机记录，也没有 QUIC 握手证明 |
+| 可选 Hysteria2（`setup --stack`、`hysteria2`） | 默认仍是 VLESS/REALITY。显式 `reality+hysteria2` 或 `hysteria2` 才在同一个 Xray 26.11.9 进程里增加 UDP/Hysteria2。证书和域名由操作员提供，不申请 ACME。导出是本地文件，终端只打印路径。`harden` 只追加 UDP 放行。没有 Hysteria2 实机记录，也没有 QUIC 握手证明。`export --to hysteria2`、`hysteria2-qr`、`mihomo-dual` 可再次导出；内容相同则保留，内容不同返回 `OUTPUT_EXISTS`。Mihomo 的 Hysteria2 用 `fingerprint` 固定证书，`skip-cert-verify` 保持 false。这不是 FlClash 实机成功记录 |
 | Web 可视化管理及更广泛的网络功能 | 实验阶段，**不属于首发稳定范围** |
 
 **已测试系统：** Ubuntu 24.04 LTS、Debian 13。已归档的实机验证使用 Xray v26.11.9。上述事实**不代表**支持所有 Linux 发行版、云平台、协议或客户端。
