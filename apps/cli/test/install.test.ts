@@ -37,7 +37,7 @@ function fixture(os = 'debian', release = '13') {
         linux: { os, release, arch: inspection.arch, serviceManager: inspection.serviceManager, packageManager: inspection.packageManager },
         version: 'Xray 26.11.9', configPath: '/usr/local/etc/xray/config.json',
         permissions: { uid: 0, gid: 987, mode: '0o640' }, layout: 'single-file', config,
-        listeners: [`0.0.0.0:${config.inbounds[0].port}`], diskMatchesRunning: true };
+        listeners: config.inbounds.map((inbound: { port: number }) => `0.0.0.0:${inbound.port}`), diskMatchesRunning: true };
       return { status: 0, stdout: 'VPNCP_INSTALLED' };
     }
   };

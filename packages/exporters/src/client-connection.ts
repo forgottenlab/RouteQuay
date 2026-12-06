@@ -24,6 +24,8 @@ export type ClientConnectionSpec = {
 
 export const exportFormats = ["v2rayn", "vless-qr", "mihomo-provider", "mihomo-profile", "sing-box"] as const;
 export type ExportFormat = (typeof exportFormats)[number];
+export const hysteriaExportFormats = ["hysteria2", "hysteria2-qr", "mihomo-dual"] as const;
+export type HysteriaExportFormat = (typeof hysteriaExportFormats)[number];
 
 export type ValidatedExportFields = {
   ok: true;
@@ -38,6 +40,14 @@ export type ExportFieldFailure = { ok: false; code: string };
 
 export function isExportFormat(value: string | undefined): value is ExportFormat {
   return value !== undefined && (exportFormats as readonly string[]).includes(value);
+}
+
+export function isHysteriaExportFormat(value: string | undefined): value is HysteriaExportFormat {
+  return value !== undefined && (hysteriaExportFormats as readonly string[]).includes(value);
+}
+
+export function isCliExportFormat(value: string | undefined): value is ExportFormat | HysteriaExportFormat {
+  return isExportFormat(value) || isHysteriaExportFormat(value);
 }
 
 export function validateClientExportFields(input: {

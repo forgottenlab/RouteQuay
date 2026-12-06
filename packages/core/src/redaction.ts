@@ -5,6 +5,8 @@ export type SensitivePatternKind =
   | "token-field"
   | "bearer-token"
   | "vless-link"
+  | "hysteria2-link"
+  | "hysteria-auth-field"
   | "pem-private-key";
 
 type SensitivePattern = {
@@ -23,6 +25,16 @@ const sensitivePatterns: SensitivePattern[] = [
     kind: "vless-link",
     pattern: /vless:\/\/[^\s"'<>]+/gi,
     replacement: "[REDACTED_VLESS_URI]"
+  },
+  {
+    kind: "hysteria2-link",
+    pattern: /hysteria2:\/\/[^\s"'<>]+/gi,
+    replacement: "[REDACTED_HYSTERIA2_URI]"
+  },
+  {
+    kind: "hysteria-auth-field",
+    pattern: /((?:^|[{\s,])["']?auth["']?\s*[:=]\s*)(?!["']?\[REDACTED_)["']?[A-Za-z0-9_-]{16,128}["']?/gi,
+    replacement: "$1[REDACTED_HYSTERIA2_AUTH]"
   },
   {
     kind: "private-key-field",

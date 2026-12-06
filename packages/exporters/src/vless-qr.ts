@@ -16,10 +16,9 @@ const qrcode = qrcodeFactory as (typeNumber: 0, errorCorrectionLevel: "M") => {
   isDark(row: number, col: number): boolean;
 };
 
-export function renderVlessQrPng(spec: ClientConnectionSpec): Buffer {
-  const uri = renderVlessRealityUri(spec).replace(/\n$/, "");
+export function renderQrPng(payload: string): Buffer {
   const qr = qrcode(0, "M");
-  qr.addData(uri);
+  qr.addData(payload);
   qr.make();
   const modules = qr.getModuleCount();
   const dimension = (modules + QR_MARGIN_MODULES * 2) * QR_SCALE;
@@ -40,4 +39,8 @@ export function renderVlessQrPng(spec: ClientConnectionSpec): Buffer {
     }
   }
   return PNG.sync.write(png);
+}
+
+export function renderVlessQrPng(spec: ClientConnectionSpec): Buffer {
+  return renderQrPng(renderVlessRealityUri(spec).replace(/\n$/, ""));
 }

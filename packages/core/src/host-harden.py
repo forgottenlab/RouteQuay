@@ -195,6 +195,7 @@ def parse_rule(rule):
     if any(isinstance(item, dict) and ('drop' in item or 'reject' in item) for item in expr):
         return {'kind': 'drop', 'broad': False}, True
     port = None
+    transport = 'tcp'
     cidr = None
     saw_source = False
     established = False
@@ -209,6 +210,8 @@ def parse_rule(rule):
         payload = left.get('payload') or {}
         if payload.get('field') == 'dport' and isinstance(right, int):
             port = right
+            if payload.get('protocol') in ('tcp', 'udp'):
+                transport = payload.get('protocol')
         elif payload.get('field') == 'saddr':
             saw_source = True
             cidr = prefix_text(right)
@@ -221,9 +224,9 @@ def parse_rule(rule):
     if loopback and accept:
         return {'kind': 'loopback', 'broad': False, 'comment': rule.get('comment')}, False
     if accept and port and cidr:
-        return {'kind': 'allow', 'port': port, 'cidr': cidr, 'broad': False, 'comment': rule.get('comment')}, False
+        return {'kind': 'allow', 'port': port, 'cidr': cidr, 'transport': transport, 'broad': False, 'comment': rule.get('comment')}, False
     if accept and port and not cidr and not saw_source:
-        return {'kind': 'allow', 'port': port, 'cidr': None, 'broad': True, 'comment': rule.get('comment')}, False
+        return {'kind': 'allow', 'port': port, 'cidr': None, 'transport': transport, 'broad': True, 'comment': rule.get('comment')}, False
     if accept and not established and not loopback and not saw_source and not port:
         return {'kind': 'unknown', 'broad': True, 'comment': rule.get('comment')}, False
     return {'kind': 'unknown', 'broad': False, 'comment': rule.get('comment')}, False
@@ -268,7 +271,7 @@ def render_expr(rule):
         return [{'drop': None}]
     expr = []
     if rule.get('port'):
-        expr.append({'match': {'op': '==', 'left': {'payload': {'protocol': 'tcp', 'field': 'dport'}}, 'right': rule['port']}})
+        expr.append({'match': {'op': '==', 'left': {'payload': {'protocol': rule.get('transport') or 'tcp', 'field': 'dport'}}, 'right': rule['port']}})
     if rule.get('cidr'):
         family = address_family(rule['cidr'])
         address, prefix = canonical_cidr(rule['cidr']).split('/')
@@ -305,8 +308,10 @@ def choose_backend(facts):
     return None, 'HARDEN_FIREWALL_UNREADABLE'
 
 
-def normalize_ports(value):
-    if not isinstance(value, list) or not value:
+def normalize_ports(value, allow_empty=False):
+    if value is None and allow_empty:
+        return [], None
+    if not isinstance(value, list) or (not value and not allow_empty):
         return [], 'HARDEN_XRAY_PORT_UNKNOWN'
     ports = []
     for port in value:
@@ -400,14 +405,16 @@ def broad_ssh(facts, ssh_port, backend):
     return False
 
 
-def rule_present(facts, port, cidr, backend):
+def rule_present(facts, port, cidr, backend, transport='tcp'):
+    def same(rule):
+        return rule.get('port') == port and rule.get('cidr') == cidr and (rule.get('transport') or 'tcp') == transport
     if backend == 'nftables':
-        return any(rule.get('kind') == 'allow' and rule.get('port') == port and rule.get('cidr') == cidr
+        return any(rule.get('kind') == 'allow' and same(rule)
                    for chain in facts.get('chains') or [] for rule in chain.get('rules') or [])
     if backend == 'ufw':
-        return any(rule.get('port') == port and rule.get('cidr') == cidr for rule in facts.get('ufwRules') or [])
+        return any(same(rule) for rule in facts.get('ufwRules') or [])
     if backend == 'firewalld':
-        return any(rule.get('port') == port and rule.get('cidr') == cidr for rule in facts.get('firewalldRich') or [])
+        return any(same(rule) for rule in facts.get('firewalldRich') or [])
     return False
 
 
@@ -440,11 +447,20 @@ def build_plan(facts, request):
         ssh_port = None
     elif facts.get('sshPortObserved') != ssh_port or int((facts.get('sshd') or {}).get('port') or 0) != ssh_port:
         blockers.append('HARDEN_SSH_PORT_MISMATCH')
-    xray_ports, port_error = normalize_ports(request.get('xrayPorts'))
+    xray_ports, port_error = normalize_ports(request.get('xrayPorts'), allow_empty=True)
+    udp_ports, udp_error = normalize_ports(request.get('xrayUdpPorts') or [], allow_empty=True)
     if port_error:
         blockers.append(port_error)
+    if udp_error:
+        blockers.append(udp_error)
+    if not xray_ports and not udp_ports and 'HARDEN_XRAY_PORT_UNKNOWN' not in blockers:
+        blockers.append('HARDEN_XRAY_PORT_UNKNOWN')
     for port in xray_ports:
         if not listening(facts.get('listeners') or [], port):
+            blockers.append('HARDEN_XRAY_PORT_NOT_LISTENING')
+            break
+    for port in udp_ports:
+        if not listening(facts.get('udpListeners') or [], port):
             blockers.append('HARDEN_XRAY_PORT_NOT_LISTENING')
             break
     if not facts.get('xrayActive'):
@@ -472,7 +488,7 @@ def build_plan(facts, request):
         policy = 'drop'
     actions = []
     if not blockers and backend:
-        ports = [ssh_port] + xray_ports
+        listen_ports = [(ssh_port, 'tcp')] + [(port, 'tcp') for port in xray_ports] + [(port, 'udp') for port in udp_ports]
         if backend == 'nftables' and not facts.get('chains'):
             actions.append({'op': 'ensure-chain', 'backend': 'nftables'})
         if backend == 'nftables':
@@ -481,9 +497,12 @@ def build_plan(facts, request):
             if not any(rule.get('kind') == 'loopback' for chain in facts.get('chains') or [] for rule in chain['rules']):
                 actions.append({'op': 'add-loopback', 'backend': 'nftables'})
         for cidr in cidrs:
-            for port in ports:
-                if not rule_present(facts, port, cidr, backend):
-                    actions.append({'op': 'add-allow', 'backend': backend, 'port': port, 'cidr': cidr})
+            for port, transport in listen_ports:
+                if not rule_present(facts, port, cidr, backend, transport):
+                    action = {'op': 'add-allow', 'backend': backend, 'port': port, 'cidr': cidr}
+                    if transport != 'tcp':
+                        action['transport'] = transport
+                    actions.append(action)
         if backend == 'nftables' and policy != 'drop':
             actions.append({'op': 'set-policy-drop', 'backend': 'nftables'})
         if backend == 'ufw' and facts.get('ufwDefault') != 'deny':
@@ -505,7 +524,7 @@ def build_plan(facts, request):
         'firewall': facts.get('preflightFirewall') or ('read' if facts.get('nftReadable') else 'unknown'),
         'firewallHash': firewall_hash(facts),
         'preflightFirewallHash': facts.get('preflightFirewallHash'),
-        'policy': policy, 'sshPort': ssh_port, 'xrayPorts': xray_ports, 'cidrs': cidrs,
+        'policy': policy, 'sshPort': ssh_port, 'xrayPorts': xray_ports, 'xrayUdpPorts': udp_ports, 'cidrs': cidrs,
         'sshSourceCovered': covered, 'sshSourceRestricted': restricted and not deduped,
         'sshKeyOnly': 'blocked' if key_state == 'blocked' else key_state,
         'sandbox': sandbox_state, 'cloudSecurityGroup': 'unchanged', 'fail2ban': 'not-enabled',
@@ -526,11 +545,12 @@ def comment_for(kind, port, cidr):
     return 'routequay-%s-%s-%s' % (kind, port, token)
 
 
-def nft_allow_argv(facts, port, cidr):
+def nft_allow_argv(facts, port, cidr, transport='tcp'):
     family, table, name = target_chain(facts)
     protocol = address_family(cidr)
-    return ['nft', 'add', 'rule', family, table, name, 'tcp', 'dport', str(port), protocol, 'saddr',
-            canonical_cidr(cidr), 'accept', 'comment', comment_for('allow', port, cidr)]
+    comment = comment_for('allow-udp' if transport == 'udp' else 'allow', port, cidr)
+    return ['nft', 'add', 'rule', family, table, name, transport, 'dport', str(port), protocol, 'saddr',
+            canonical_cidr(cidr), 'accept', 'comment', comment]
 
 
 def reject_forbidden(argv):
@@ -586,6 +606,8 @@ class FixtureHost:
         if args[0] == 'systemctl':
             return self._systemctl(args)
         if args[0] == 'ss':
+            if '-lun' in args:
+                return 0, '\n'.join('UNCONN 0 0 %s 0.0.0.0:*' % item for item in self.state.get('udpListeners') or [])
             return 0, '\n'.join('LISTEN 0 128 %s 0.0.0.0:*' % item for item in self.state.get('listeners') or [])
         if args[0] == 'journalctl':
             source = self.ssh_connection().split()[0] if self.ssh_connection() else ''
@@ -651,12 +673,13 @@ class FixtureHost:
                      'Default: %s (incoming), allow (outgoing), disabled (routed)' % (self.state.get('ufwDefault') or 'allow')]
             for rule in self.state.get('ufwRules') or []:
                 source = 'Anywhere' if rule.get('broad') else rule.get('cidr')
-                lines.append('%s/tcp                     ALLOW IN    %s' % (rule['port'], source))
+                lines.append('%s/%s                     ALLOW IN    %s' % (rule['port'], rule.get('transport') or 'tcp', source))
             return 0, '\n'.join(lines)
         if args[1] == 'allow':
             port = int(args[args.index('port') + 1])
             cidr = canonical_cidr(args[args.index('from') + 1])
-            self.state.setdefault('ufwRules', []).append({'port': port, 'cidr': cidr, 'broad': False})
+            transport = args[args.index('proto') + 1] if 'proto' in args else 'tcp'
+            self.state.setdefault('ufwRules', []).append({'port': port, 'cidr': cidr, 'transport': transport, 'broad': False})
             return 0, ''
         if args[1:] == ['default', 'deny', 'incoming']:
             self.state['ufwDefault'] = 'deny'
@@ -719,7 +742,8 @@ def rule_from_argv(args):
         return {'kind': 'loopback', 'broad': False, 'comment': args[-1]}
     port = int(args[args.index('dport') + 1])
     cidr = canonical_cidr(args[args.index('saddr') + 1])
-    return {'kind': 'allow', 'port': port, 'cidr': cidr, 'broad': False, 'comment': args[-1]}
+    transport = 'udp' if args and args[0] == 'udp' else 'tcp'
+    return {'kind': 'allow', 'port': port, 'cidr': cidr, 'transport': transport, 'broad': False, 'comment': args[-1]}
 
 
 def parse_rich(rule):
@@ -727,7 +751,8 @@ def parse_rich(rule):
         family = 'ipv6' if 'family="ipv6"' in rule else 'ipv4'
         address = rule.split('source address="', 1)[1].split('"', 1)[0]
         port = int(rule.split('port port="', 1)[1].split('"', 1)[0])
-        return {'port': port, 'cidr': canonical_cidr(address), 'broad': False, 'family': family, 'text': rule}
+        transport = 'udp' if 'protocol="udp"' in rule else 'tcp'
+        return {'port': port, 'cidr': canonical_cidr(address), 'transport': transport, 'broad': False, 'family': family, 'text': rule}
     except (CidrError, IndexError, ValueError):
         return {'port': None, 'cidr': None, 'broad': False, 'text': rule, 'unknown': True}
 
@@ -799,6 +824,7 @@ def collect_facts(host):
     sshd_code, sshd_out = host.run(['sshd', '-T'])
     sshd = parse_sshd_config(sshd_out) if sshd_code == 0 else {}
     listener_code, listener_out = host.run(['ss', '-H', '-lnt'])
+    udp_code, udp_out = host.run(['ss', '-H', '-lun'])
     active_code, active_out = host.run(['systemctl', 'is-active', 'xray'])
     source, observed = parse_ssh_connection(host.ssh_connection())
     auth_out = host.run(['journalctl', '-u', 'ssh', '-u', 'sshd', '-n', '400', '--no-pager', '-o', 'cat'])[1]
@@ -811,6 +837,7 @@ def collect_facts(host):
         'firewalldServices': services, 'firewalldPorts': ports,
         'firewalldRich': [stored_rich(line) for line in rich_lines if line.strip()],
         'sshd': sshd, 'listeners': [] if listener_code else listener_out.splitlines(),
+        'udpListeners': [] if udp_code else udp_out.splitlines(),
         'xrayActive': active_code == 0 and active_out.strip() == 'active',
         'xrayStateKnown': xray_state(active_code, active_out) is not None,
         'listenersReadable': listener_code == 0, 'sshdReadable': sshd_code == 0,
@@ -868,15 +895,17 @@ def has_public_key(text):
 def parse_ufw(text):
     rules = []
     for line in text.splitlines():
-        if '/tcp' not in line or 'ALLOW' not in line:
+        suffix = '/udp' if '/udp' in line else '/tcp' if '/tcp' in line else ''
+        if not suffix or 'ALLOW' not in line:
             continue
         try:
-            port = int(line.split('/tcp', 1)[0].strip())
+            port = int(line.split(suffix, 1)[0].strip())
+            transport = suffix[1:]
             source = line.split()[-1]
             if source == 'Anywhere':
-                rules.append({'port': port, 'cidr': None, 'broad': True})
+                rules.append({'port': port, 'cidr': None, 'transport': transport, 'broad': True})
             else:
-                rules.append({'port': port, 'cidr': canonical_cidr(source), 'broad': False})
+                rules.append({'port': port, 'cidr': canonical_cidr(source), 'transport': transport, 'broad': False})
         except (CidrError, ValueError):
             continue
     return rules
@@ -998,17 +1027,20 @@ def add_allow(host, action):
     cidr = canonical_cidr(action['cidr'])
     port = action['port']
     backend = action['backend']
-    if rule_present(facts, port, cidr, backend):
+    transport = action.get('transport') or 'tcp'
+    if transport not in ('tcp', 'udp'):
+        raise ActionFailure('HARDEN_ACTION_FORBIDDEN', changed=False)
+    if rule_present(facts, port, cidr, backend, transport):
         return False
     if backend == 'nftables':
-        return require_mutation(host.run(nft_allow_argv(facts, port, cidr))[0])
+        return require_mutation(host.run(nft_allow_argv(facts, port, cidr, transport))[0])
     if backend == 'ufw':
-        argv = ['ufw', 'allow', 'proto', 'tcp', 'from', cidr, 'to', 'any', 'port', str(port),
-                'comment', comment_for('allow', port, cidr)]
+        argv = ['ufw', 'allow', 'proto', transport, 'from', cidr, 'to', 'any', 'port', str(port),
+                'comment', comment_for('allow-udp' if transport == 'udp' else 'allow', port, cidr)]
         return require_mutation(host.run(argv)[0])
     if backend == 'firewalld':
         family = 'ipv6' if address_family(cidr) == 'ip6' else 'ipv4'
-        rule = 'rule family="%s" source address="%s" port port="%s" protocol="tcp" accept' % (family, cidr, port)
+        rule = 'rule family="%s" source address="%s" port port="%s" protocol="%s" accept' % (family, cidr, port, transport)
         query = ['firewall-cmd', '--query-rich-rule=%s' % rule]
         if host.run(query)[0] == 0:
             return False

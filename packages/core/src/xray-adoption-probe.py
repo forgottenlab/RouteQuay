@@ -1,8 +1,59 @@
+import base64
+import hashlib
 import json
 import os
 import re
 import subprocess
 import time
+
+
+def certificate_fingerprint(pem):
+    # SHA-256 of the first certificate's DER. Matches Node X509Certificate.raw.
+    # A private key is never a pin.
+    if not isinstance(pem, str) or 'PRIVATE KEY' in pem:
+        return None
+    match = re.search(r'-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----', pem)
+    if not match:
+        return None
+    try:
+        der = base64.b64decode(re.sub(r'\s+', '', match.group(1)), validate=True)
+    except (ValueError, TypeError):
+        return None
+    if not der:
+        return None
+    return hashlib.sha256(der).hexdigest()
+
+
+def read_hysteria_certificate_fingerprint(config):
+    # Public certificate only, from the managed Hysteria2 inbound. The key file is not opened.
+    if not isinstance(config, dict):
+        return None
+    for inbound in config.get('inbounds') or []:
+        if not isinstance(inbound, dict) or inbound.get('tag') != 'vpncp-hysteria2' or inbound.get('protocol') != 'hysteria':
+            continue
+        stream = inbound.get('streamSettings')
+        tls = stream.get('tlsSettings') if isinstance(stream, dict) else None
+        certificates = tls.get('certificates') if isinstance(tls, dict) else None
+        if not isinstance(certificates, list) or not certificates or not isinstance(certificates[0], dict):
+            return None
+        path = certificates[0].get('certificateFile')
+        if not isinstance(path, str) or not path.startswith('/') or '\x00' in path or len(path) > 240:
+            return None
+        if os.path.islink(path) or not os.path.isfile(path):
+            return None
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return None
+        if size < 1 or size > 64 * 1024:
+            return None
+        try:
+            with open(path, encoding='utf-8') as source:
+                pem = source.read()
+        except (OSError, UnicodeError):
+            return None
+        return certificate_fingerprint(pem)
+    return None
 
 
 def command(*args):
@@ -71,7 +122,8 @@ def probe():
         started = time.time() - uptime + ticks / os.sysconf('SC_CLK_TCK')
         result['diskMatchesRunning'] = max(stat.st_mtime, stat.st_ctime) <= started
     # Return only address/port strings, never process command lines.
-    result['listeners'] = [line.split()[3] for line in command('ss', '-H', '-lnt').splitlines() if len(line.split()) > 3]
+    listener_lines = command('ss', '-H', '-lnt').splitlines() + command('ss', '-H', '-lun').splitlines()
+    result['listeners'] = [line.split()[3] for line in listener_lines if len(line.split()) > 3]
     # Port only. The address in SSH_CONNECTION is not returned.
     ssh_parts = os.environ.get('SSH_CONNECTION', '').split()
     if len(ssh_parts) >= 2 and ssh_parts[-1].isdigit():
@@ -79,6 +131,9 @@ def probe():
         if 1 <= ssh_listen <= 65535:
             result['sshListenPort'] = ssh_listen
     result['layout'] = 'single-file'
+    fingerprint = read_hysteria_certificate_fingerprint(result['config'])
+    if fingerprint:
+        result['hysteria2CertificateFingerprint'] = fingerprint
     return result
 
 

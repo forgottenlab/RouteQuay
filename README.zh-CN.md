@@ -39,6 +39,7 @@ RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，�
 | 显式更新公网地址并保留 SSH 主机身份 | 已实现并测试 |
 | SSH 身份保护、事务恢复和本地状态保护 | 已实现，存在明确使用边界 |
 | 主机加固（`harden`） | 显式 `--plan` / `--apply`。来源限制的主机防火墙（nftables；仅当 ufw 或 firewalld 已是活动防火墙时改用它）、SSH 仅密钥，以及 Xray systemd 沙箱。操作员网段只追加。云安全组不修改。`setup` 不调用这条命令。2026-11-30：检出目录中的 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，退出码 3，`partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过。Ubuntu 的 `--apply` 尚未执行。见[使用后自检](docs/CHECKLIST.zh-CN.md) |
+| 可选 Hysteria2（`setup --stack`、`hysteria2`） | 默认仍是 VLESS/REALITY。显式 `reality+hysteria2` 或 `hysteria2` 才在同一个 Xray 26.11.9 进程里增加 UDP/Hysteria2。证书和域名由操作员提供，不申请 ACME。导出是本地文件，终端只打印路径。`harden` 只追加 UDP 放行。`export --to hysteria2`、`hysteria2-qr`、`mihomo-dual` 可再次导出；内容相同则保留，内容不同返回 `OUTPUT_EXISTS`。Mihomo YAML 用 `fingerprint`，URI 和二维码用官方查询参数 `pinSHA256`，都是同一张叶子证书的 SHA-256，并且不设置 `insecure`、不把 `skip-cert-verify` 改成 true。拿不到指纹时这三种导出都是 `HYSTERIA2_CERT_UNAVAILABLE`。没有该字段的旧文件再导出时返回 `OUTPUT_EXISTS`，不覆盖；替换用 `pull` 或新的 `--out`。2026-12-06（Asia/Shanghai），一台新的空测试机完成隔离出口自检：REALITY，以及在同一 Xray 进程上显式追加之后的 Hysteria2/QUIC，经 HTTP 和 SOCKS 都返回最终 HTTP 204。Hysteria2 自检使用本机私有 CA，并且没有跳过证书校验。这次自检才是可用性证据。图形界面延迟只在成功时作为旁证。延迟为 -1 或「跳过测试」不是证明，节点出现在列表里也不是连通证明。FlClash 以文件导入了带探测叶子 `fingerprint` 且 `skip-cert-verify` 为 false 的双栈 YAML，没有安装 Windows 根证书。一次试验里 VLESS 和 Hysteria2 的延迟都在 200 毫秒中段；后来一次 Hysteria2 延迟超时，记成间歇的 UDP/QUIC 不稳定，不是证书钉失败。REALITY 的 VLESS 文本和二维码导入 v2rayN 后延迟测试成功。FlClash 导入 REALITY 的 `mihomo-profile` 后 VLESS 延迟测试成功。官方 sing-box JSON 出现在 sing-box 1.14.3 图形界面里，没有延迟或连通证据。仍然没有官方的 Hysteria2 sing-box 导出，ML-KEM REALITY 限制不变，不要削弱服务器。没有 `pinSHA256` 的 Hysteria2 URI/二维码导入 v2rayN 后，指纹栏为空，延迟为 -1，并出现 `x509: certificate signed by unknown authority`。带上 `pinSHA256` 之后，v2rayN 导入了默认导出（没有 `--hysteria2-ca`）的新 URI 和新二维码。指纹栏已填，延迟大约 230 ms，选中该节点时一次 Cloudflare 测速完成。v2rayN 在已有证书钉时可能自己打开跳过证书验证；Xray 这条路径仍然使用 `pinnedPeerCertSha256`。Fingerprint 下拉是 uTLS 预设，留空是预期。FlClash 桌面扫码在解析 URL 之前以 `MissingPluginException` 失败，请用 YAML 文件。把 `mihomo-provider` 当成整份 FlClash 配置时可以没有代理选项，请用 `mihomo-profile` 或 `mihomo-dual`。同日一次测速不是基准：俄勒冈出口、IPv6，大约下行 35 Mb/s、上行 63 Mb/s、延迟 253 ms；几分钟后，商业路径对洛杉矶 Cloudflare 服务器、IPv4，大约下行 39 Mb/s、上行 33 Mb/s、延迟 192 ms。两边的 ICE 丢包测量都超时。下行接近，俄勒冈这条 Hysteria2 路径的上行更高，延迟也更高，与更远的出口相符。这不能写成 Hysteria2 或 UDP 总是更快。主机出口路径和高延迟国际链路上的 Hysteria2/QUIC 都可能有贡献。见[测试说明](docs/TESTING.zh-CN.md) |
 | Web 可视化管理及更广泛的网络功能 | 实验阶段，**不属于首发稳定范围** |
 
 **已测试系统：** Ubuntu 24.04 LTS、Debian 13。已归档的实机验证使用 Xray v26.11.9。上述事实**不代表**支持所有 Linux 发行版、云平台、协议或客户端。
@@ -160,7 +161,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 |---|---|---|
 | `v2rayn` | `<ref>.vless.txt` | 客户端导入 VLESS URI。省略 `--to` 时仍使用此格式。 |
 | `vless-qr` | `<ref>.vless.png` | 离线生成与 `v2rayn` 同一条 VLESS URI 的 PNG 二维码；不调网络 API。扫码导入不会自动带上 Mihomo YAML 字段。 |
-| `mihomo-provider` | `<ref>.mihomo-provider.yaml` | 已经有 Mihomo / Clash Meta 配置。文件只有 `proxies:` 列表，不含 URI 或 base64。 |
+| `mihomo-provider` | `<ref>.mihomo-provider.yaml` | 已经有 Mihomo / Clash Meta 配置。文件只有 `proxies:` 列表，不含 URI 或 base64。2026-12-06：把它当作 FlClash 的整份配置导入时可以看不到代理选项。FlClash 的配置文件用 `mihomo-profile` 或 `mihomo-dual`。 |
 | `mihomo-profile` | `<ref>.mihomo-profile.yaml` | FlClash 或 Mihomo 需要第一份文件：一个节点、一个 `select` 组、一条末尾 `MATCH` 规则。 |
 | `sing-box` | `<ref>.sing-box.json` | 本地 sing-box 配置：一个 VLESS 出站、一个 `selector`、`route.final` 指向该 selector。不写入站，不开启 TUN，不改 DNS。 |
 
@@ -229,7 +230,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 修改标签为 `vpncp-reality` 的首装入站。SNI 与握手目标不改监听端口、密钥、shortId、flow 或 `minClientVer`。`--port` 只改监听端口，不能与 SNI 或握手目标同时使用，也不调用 `harden`，不删除防火墙或云安全组规则。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成 SNI 与握手目标的真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。那次没有改监听端口。2026-12-05（Asia/Shanghai）在同样已接管的两台测试节点上，`inbound --apply --port` 把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。官方安装路径和实机重启失败回滚仍未覆盖，这次记录也不重测 SNI 或握手目标。协议选择与 Hysteria2 仍属未承诺探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
+**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 修改标签为 `vpncp-reality` 的首装入站。SNI 与握手目标不改监听端口、密钥、shortId、flow 或 `minClientVer`。`--port` 只改监听端口，不能与 SNI 或握手目标同时使用，也不调用 `harden`，不删除防火墙或云安全组规则。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成 SNI 与握手目标的真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。那次没有改监听端口。2026-12-05（Asia/Shanghai）在同样已接管的两台测试节点上，`inbound --apply --port` 把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。官方安装路径和实机重启失败回滚仍未覆盖，这次记录也不重测 SNI 或握手目标。可选的 Hysteria2 与双栈已经有本地夹具，并在 2026-12-06 有一台新的空测试机记录（隔离 HTTP 204 自检、客户端导入和一次测速）。那次记录不是普遍部署保证，一次测速也不是基准。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 
