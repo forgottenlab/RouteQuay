@@ -452,6 +452,75 @@ test('sing-box profile writes a protected JSON file and does not echo secrets', 
   assert.equal(runAdoption({ command: 'export', nodeId: 'a', to: 'sing-box' }, f.root, f.transport).status, 'unchanged');
   assert.equal(readFileSync(result.outputFile as string, 'utf8'), original);
 });
+test('REALITY export --out writes the canonical file into an existing directory and leaves the default path unchanged', () => {
+  const f = fixture();
+  runAdoption({ command: 'setup', nodeId: 'a' }, f.root, f.transport);
+  const formats = [
+    ['v2rayn', 'inbound-1-client-1.vless.txt'],
+    ['vless-qr', 'inbound-1-client-1.vless.png'],
+    ['mihomo-provider', 'inbound-1-client-1.mihomo-provider.yaml'],
+    ['mihomo-profile', 'inbound-1-client-1.mihomo-profile.yaml'],
+    ['sing-box', 'inbound-1-client-1.sing-box.json']
+  ] as const;
+  const nodeDir = join(f.root, 'local/private/cli-nodes/a');
+  const digest = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+  const defaults = new Map<string, string>();
+  for (const [format, name] of formats) {
+    const first = runAdoption({ command: 'export', nodeId: 'a', to: format }, f.root, f.transport);
+    assert.equal(first.status, 'exported');
+    assert.equal(first.outputFile, join(nodeDir, name));
+    const again = runAdoption({ command: 'export', nodeId: 'a', to: format }, f.root, f.transport);
+    assert.equal(again.status, 'unchanged');
+    assert.equal(again.changed, false);
+    assert.equal(again.outputFile, join(nodeDir, name));
+    defaults.set(format, digest(join(nodeDir, name)));
+  }
+  const handoff = join(f.root, 'reality-out');
+  mkdirSync(handoff);
+  for (const [format, name] of formats) {
+    const result = runAdoption({ command: 'export', nodeId: 'a', to: format, out: handoff }, f.root, f.transport);
+    assert.equal(result.status, 'exported');
+    assert.equal(result.changed, true);
+    const written = join(handoff, name);
+    assert.equal(result.outputFile, written);
+    assert.equal(digest(written), defaults.get(format));
+    assert.equal(digest(join(nodeDir, name)), defaults.get(format));
+    const human = renderHumanResult(result);
+    const json = JSON.stringify(result);
+    assert.equal(human.includes(written), true);
+    for (const secret of [uuid, privateKey, 'abcdef12', 'vless://']) {
+      assert.equal(json.includes(secret), false, secret);
+      assert.equal(human.includes(secret), false, secret);
+    }
+    const repeat = runAdoption({ command: 'export', nodeId: 'a', to: format, out: handoff }, f.root, f.transport);
+    assert.equal(repeat.status, 'unchanged');
+    assert.equal(repeat.changed, false);
+    assert.equal(repeat.outputFile, written);
+    assert.equal(digest(written), defaults.get(format));
+    assert.equal(runAdoption({ command: 'export', nodeId: 'a', to: format }, f.root, f.transport).status, 'unchanged');
+  }
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(handoff).mode & 0o777, 0o700);
+    for (const [, name] of formats) assert.equal(statSync(join(handoff, name)).mode & 0o777, 0o600);
+  }
+  const uri = join(handoff, 'inbound-1-client-1.vless.txt');
+  writeFileSync(uri, 'sentinel-not-a-secret\n');
+  rejects(() => runAdoption({ command: 'export', nodeId: 'a', to: 'v2rayn', out: handoff }, f.root, f.transport), 'OUTPUT_EXISTS');
+  assert.equal(readFileSync(uri, 'utf8'), 'sentinel-not-a-secret\n');
+  assert.equal(digest(join(nodeDir, 'inbound-1-client-1.vless.txt')), defaults.get('v2rayn'));
+  const fileOut = join(f.root, 'one-file.txt');
+  const fileResult = runAdoption({ command: 'export', nodeId: 'a', to: 'v2rayn', out: fileOut }, f.root, f.transport);
+  assert.equal(fileResult.status, 'exported');
+  assert.equal(fileResult.outputFile, fileOut);
+  assert.equal(digest(fileOut), defaults.get('v2rayn'));
+  const missingParent = join(f.root, 'no-such-dir', 'file.txt');
+  rejects(() => runAdoption({ command: 'export', nodeId: 'a', to: 'v2rayn', out: missingParent }, f.root, f.transport), 'PRIVATE_STORAGE_UNAVAILABLE');
+  assert.equal(existsSync(join(f.root, 'no-such-dir')), false);
+  const link = join(f.root, 'linked-out');
+  fs.symlinkSync(handoff, link);
+  rejects(() => runAdoption({ command: 'export', nodeId: 'a', to: 'v2rayn', out: link }, f.root, f.transport), 'PRIVATE_PATH_UNSAFE');
+  assert.equal(digest(join(nodeDir, 'inbound-1-client-1.vless.txt')), defaults.get('v2rayn'));
+});
 test('sing-box JSON keeps tcp, empty shortId and omits flow', () => {
   const f = fixture();
   f.probe.config.inbounds[0].settings.clients.push({ id: '22222222-2222-4222-8222-222222222222' });
