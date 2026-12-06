@@ -2,7 +2,7 @@
 
 [English](CHECKLIST.md) | [安装说明](INSTALL.zh-CN.md) | [测试说明](TESTING.zh-CN.md)
 
-装好、追加客户端或执行 `routequay harden` 之后，用这一页确认连接和加固结果。安装步骤仍以安装说明为准。这里不写防火墙脚本，也不要求手改主机防火墙。
+装好、追加客户端、执行 `routequay harden`，或追加、使用 Hysteria2 / 双栈之后，用这一页确认连接和加固结果。安装步骤仍以安装说明为准。这里不写防火墙脚本，也不要求手改主机防火墙。
 
 不要把节点链接、UUID 或出口地址贴到聊天或 Issue 里。
 
@@ -26,6 +26,16 @@ SOCKS 使用 `socks5h://127.0.0.1:端口`。其他平台的 curl 若不认识 `-
 不加这个参数时，隧道本身可用，仍可能在 `HTTP/1.1 200 Connection established` 之后报 `CRYPT_E_REVOCATION_OFFLINE`（0x80092013）。该吊销检查错误不能说明代理已经断开。加上参数后，成功是目标返回的 `HTTP/1.1 204 No Content`，有时是 `200`。HTTP 代理可能先打印 `200 Connection established`；要看的是目标的 `204` 或 `200`。
 
 2026-11-30（Asia/Shanghai，晚间）：客户端切换到一台 Debian 测试节点后，Windows curl 经本地 HTTP 端口和 SOCKS 端口，在使用 `--ssl-no-revoke` 后都返回 `204 No Content`。记录见[测试说明](TESTING.zh-CN.md)。
+
+## Hysteria2 与双栈
+
+默认 `setup` 仍然只安装 VLESS/REALITY。显式追加之后，Hysteria2/QUIC 另有自己的隔离出口自检：上面的 HEAD 请求，经 HTTP 和 SOCKS，最终得到 HTTP 204。这才是可用性证据。图形界面延迟为 -1 或「跳过测试」，或者节点只是出现在列表里，都不是证明。延迟测试只在成功时作为旁证。
+
+私有 CA 或自签叶子证书的分享链接应带官方查询参数 `pinSHA256`。Mihomo YAML 应带 `fingerprint`，并且 `skip-cert-verify` 保持 false。不要把打开 allowInsecure 或 `skip-cert-verify` 当成产品上的修法。已有证书钉时，v2rayN 可能自己打开界面上的跳过证书验证。那是客户端行为。Xray 这条路径仍然使用证书钉。
+
+FlClash 桌面端扫码是已知失败：桌面扫描插件没有实现图像分析，失败发生在解析 URL 之前。请用 YAML 文件导入。`mihomo-provider` 是节点列表，不是完整的 FlClash 配置。配置文件用 `mihomo-profile` 或 `mihomo-dual`。
+
+2026-12-06 的记录在[测试说明](TESTING.zh-CN.md)。这一页不重复那次测速样本。
 
 ## allowCidrs
 

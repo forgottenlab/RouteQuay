@@ -2,7 +2,7 @@
 
 [简体中文](CHECKLIST.zh-CN.md) | [Install](INSTALL.md) | [Testing notes](TESTING.zh-CN.md)
 
-Use this page after setup, `add-client`, or `routequay harden`. Installation steps stay in the install notes. The Chinese page is the full handbook; this page keeps the same checks.
+Use this page after setup, `add-client`, `routequay harden`, or when attaching or using Hysteria2 / dual-stack. Installation steps stay in the install notes. The Chinese page is the full handbook; this page keeps the same checks.
 
 Do not paste node links, UUIDs, or egress addresses into a chat or an issue.
 
@@ -26,6 +26,16 @@ For SOCKS, use `socks5h://127.0.0.1:端口`. If another platform's curl rejects 
 Without the flag, a working tunnel can still fail with `CRYPT_E_REVOCATION_OFFLINE` (0x80092013) after `HTTP/1.1 200 Connection established`. That revocation error does not show that the proxy is down. With the flag, success is `HTTP/1.1 204 No Content` from the target, sometimes `200`. An HTTP proxy may print `200 Connection established` first. Read the `204` or `200` from the target.
 
 On the evening of 2026-11-30 (Asia/Shanghai), after the client was switched to a Debian test node, Windows curl through the local HTTP port and the local SOCKS port both returned `204 No Content` once `--ssl-no-revoke` was used. The record is in the [testing notes](TESTING.zh-CN.md).
+
+## Hysteria2 and dual-stack
+
+Default setup remains VLESS/REALITY only. After an explicit attach, Hysteria2/QUIC has its own isolated outbound self-check: the HEAD request above, over both HTTP and SOCKS, with a final HTTP 204. That result is the usability evidence. A skipped GUI delay (-1 / 「跳过测试」), or a node that only appears in a list, is not proof. A GUI delay counts only when it succeeds.
+
+For a private-CA or self-signed leaf, the share link should carry the official `pinSHA256` query, and Mihomo YAML should carry `fingerprint` with `skip-cert-verify` left false. Do not treat turning on allowInsecure or `skip-cert-verify` as the product fix. When a pin is present, v2rayN may turn that GUI toggle on by itself. That is client behavior. The Xray path still uses the pin.
+
+FlClash desktop QR import is a known failure: the desktop scanner plugin does not implement image analysis, and the failure happens before URL parse. Import a YAML file. `mihomo-provider` is a node list, not a full FlClash profile. Use `mihomo-profile` or `mihomo-dual`.
+
+The 2026-12-06 record is in the [testing notes](TESTING.zh-CN.md). This page does not repeat the speed sample.
 
 ## allowCidrs
 
