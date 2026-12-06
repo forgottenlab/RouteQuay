@@ -110,9 +110,10 @@ print(json.dumps({
 });
 
 test('redacts hysteria2 URIs and auth fields', () => {
-  const input = 'link hysteria2://fixture-auth-value-0001@192.0.2.10:2443?sni=hy2.example.test&alpn=h3#node auth: fixture-auth-value-0001';
+  const input = `link hysteria2://fixture-auth-value-0001@192.0.2.10:2443?sni=hy2.example.test&alpn=h3&pinSHA256=${'ab'.repeat(32)}#node auth: fixture-auth-value-0001`;
   const redacted = redactSensitiveText(input);
   assert.equal(redacted.includes('fixture-auth-value-0001'), false);
+  assert.equal(redacted.includes('ab'.repeat(32)), false);
   assert.equal(redacted.includes('hysteria2://'), false);
   assert.match(redacted, /\[REDACTED_HYSTERIA2_URI\]/);
   assert.match(redacted, /\[REDACTED_HYSTERIA2_AUTH\]/);

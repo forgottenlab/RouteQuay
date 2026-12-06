@@ -1,8 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import jsQRImport from 'jsqr';
+import { PNG } from 'pngjs';
 import { clientConnectionSpec, validateClientExportFields } from '../src/client-connection.ts';
 import { hysteria2ConnectionSpec, renderHysteria2QrPng, renderHysteria2Uri } from '../src/hysteria2-client.ts';
 import { renderMihomoDualProfile } from '../src/mihomo-yaml.ts';
+
+type JsQr = (data: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
+const jsQR = jsQRImport as unknown as JsQr;
+
+function decodeQrPng(buffer: Buffer): string {
+  const png = PNG.sync.read(buffer);
+  const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
+  assert.ok(decoded, 'QR decode failed');
+  return decoded.data;
+}
 
 const password = 'fixture-auth-value-0001';
 
@@ -25,15 +37,20 @@ function hysteria() {
   });
 }
 
-test('hysteria2 URI is labeled and does not disable certificate checks', () => {
-  const uri = renderHysteria2Uri(hysteria());
-  assert.match(uri, /^hysteria2:\/\//);
-  assert.match(uri, /@192\.0\.2\.10:2443\?/);
-  assert.match(uri, /sni=hy2\.example\.test/);
-  assert.match(uri, /alpn=h3/);
-  assert.equal(uri.includes('insecure=1'), false);
-  const png = renderHysteria2QrPng(hysteria());
+test('hysteria2 URI and QR carry pinSHA256 and do not disable certificate checks', () => {
+  const fingerprint = 'ab'.repeat(32);
+  const pinned = hysteria2ConnectionSpec({ ...hysteria(), certificateFingerprint: fingerprint });
+  const uri = renderHysteria2Uri(pinned);
+  const query = new URL(uri).searchParams;
+  assert.equal(query.get('sni'), 'hy2.example.test');
+  assert.equal(query.get('alpn'), 'h3');
+  assert.equal(query.get('pinSHA256'), fingerprint);
+  assert.equal(query.get('insecure'), null);
+  assert.equal(uri.includes('insecure'), false);
+  const png = renderHysteria2QrPng(pinned);
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(decodeQrPng(png), uri);
+  assert.throws(() => renderHysteria2Uri(hysteria()), (error: unknown) => error instanceof Error && error.message === 'HYSTERIA2_CERT_UNAVAILABLE');
 });
 
 test('Mihomo pins a supplied certificate fingerprint without skipping verification', () => {

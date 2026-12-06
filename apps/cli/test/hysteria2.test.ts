@@ -253,8 +253,19 @@ test('export pins the server leaf without --hysteria2-ca and does not overwrite 
     resolve: alias => ({ alias, host: savedTarget.host, user: savedTarget.user, port: savedTarget.port }),
     probe
   };
+  const uriPath = join(node, 'hysteria2-2-user-1.udp-hysteria2.txt');
+  const pinOf = (path: string): string => {
+    const query = new URL(readFileSync(path, 'utf8').trim()).searchParams;
+    assert.equal(query.get('sni'), 'hy2.example.test');
+    assert.equal(query.get('insecure'), null);
+    assert.equal(query.has('pinSHA256'), true);
+    return query.get('pinSHA256') ?? '';
+  };
   const exported = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport);
   assert.equal(exported.status, 'exported');
+  assert.equal(pinOf(uriPath), leaf);
+  assert.equal(renderHumanResult(exported).includes(leaf), false);
+  assert.equal(/hysteria2:\/\//.test(renderHumanResult(exported)), false);
   assert.equal(runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport).status, 'unchanged');
   const qr = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2-qr' }, dir, transport);
   assert.equal(qr.status, 'exported');
@@ -283,6 +294,7 @@ test('export pins the server leaf without --hysteria2-ca and does not overwrite 
   assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual' }, dir, transport)), 'OUTPUT_EXISTS');
   assert.equal(/^\s+fingerprint:/m.test(readFileSync(dualPath, 'utf8')), false);
   const pulled = runAdoption({ command: 'pull', nodeId: 'adopted' }, dir, transport);
+  assert.equal(pinOf(uriPath), leaf);
   assert.match(readFileSync(dualPath, 'utf8'), new RegExp(`fingerprint: "${leaf}"`));
   assert.equal(/hysteria2:\/\//.test(renderHumanResult(pulled)), false);
   assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual', hysteria2Ca: material.key }, dir, transport)), 'HYSTERIA2_CERT_UNAVAILABLE');
@@ -296,12 +308,14 @@ test('export pins the server leaf without --hysteria2-ca and does not overwrite 
   assert.equal(renderHumanResult(overridden).includes(override), false);
   assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual' }, dir, transport)), 'OUTPUT_EXISTS');
   assert.match(readFileSync(dualPath, 'utf8'), new RegExp(`fingerprint: "${override}"`));
+  assert.equal(pinOf(uriPath), override);
   liveFingerprint = undefined;
   const { unlinkSync } = await import('node:fs');
   unlinkSync(join(node, 'hysteria2-certificate.sha256'));
   assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual' }, dir, transport)), 'HYSTERIA2_CERT_UNAVAILABLE');
-  const uri = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport);
-  assert.equal(uri.status, 'unchanged');
+  assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport)), 'HYSTERIA2_CERT_UNAVAILABLE');
+  assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2-qr' }, dir, transport)), 'HYSTERIA2_CERT_UNAVAILABLE');
+  assert.equal(pinOf(uriPath), override);
 });
 
 test('remote append refuses a REALITY mutation and accepts an append', () => {

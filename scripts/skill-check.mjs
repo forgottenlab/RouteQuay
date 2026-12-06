@@ -40,7 +40,7 @@ for (const command of [...commands, 'add-member', 'remove-member', 'vless-qr', '
 assert.equal(help.stdout.includes(shareScheme), false);
 assert.equal(skill.includes('hysteria2://'), false);
 assert.equal(help.stdout.includes('hysteria2://'), false);
-for (const token of ['--hysteria2-ca', 'fingerprint', 'skip-cert-verify']) {
+for (const token of ['--hysteria2-ca', 'fingerprint', 'skip-cert-verify', 'pinSHA256']) {
   assert.equal(help.stdout.includes(token), true, token);
   assert.equal(skill.includes(token), true, token);
 }
