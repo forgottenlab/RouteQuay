@@ -39,6 +39,7 @@ RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，�
 | 显式更新公网地址并保留 SSH 主机身份 | 已实现并测试 |
 | SSH 身份保护、事务恢复和本地状态保护 | 已实现，存在明确使用边界 |
 | 主机加固（`harden`） | 显式 `--plan` / `--apply`。来源限制的主机防火墙（nftables；仅当 ufw 或 firewalld 已是活动防火墙时改用它）、SSH 仅密钥，以及 Xray systemd 沙箱。操作员网段只追加。云安全组不修改。`setup` 不调用这条命令。2026-11-30：检出目录中的 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，退出码 3，`partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过。Ubuntu 的 `--apply` 尚未执行。见[使用后自检](docs/CHECKLIST.zh-CN.md) |
+| 可选 Hysteria2（`setup --stack`、`hysteria2`） | 默认仍是 VLESS/REALITY。显式 `reality+hysteria2` 或 `hysteria2` 才在同一个 Xray 26.11.9 进程里增加 UDP/Hysteria2。证书和域名由操作员提供，不申请 ACME。导出是本地文件，终端只打印路径。`harden` 只追加 UDP 放行。没有 Hysteria2 实机记录，也没有 QUIC 握手证明 |
 | Web 可视化管理及更广泛的网络功能 | 实验阶段，**不属于首发稳定范围** |
 
 **已测试系统：** Ubuntu 24.04 LTS、Debian 13。已归档的实机验证使用 Xray v26.11.9。上述事实**不代表**支持所有 Linux 发行版、云平台、协议或客户端。
@@ -229,7 +230,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 修改标签为 `vpncp-reality` 的首装入站。SNI 与握手目标不改监听端口、密钥、shortId、flow 或 `minClientVer`。`--port` 只改监听端口，不能与 SNI 或握手目标同时使用，也不调用 `harden`，不删除防火墙或云安全组规则。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成 SNI 与握手目标的真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。那次没有改监听端口。2026-12-05（Asia/Shanghai）在同样已接管的两台测试节点上，`inbound --apply --port` 把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。官方安装路径和实机重启失败回滚仍未覆盖，这次记录也不重测 SNI 或握手目标。协议选择与 Hysteria2 仍属未承诺探索。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
+**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 修改标签为 `vpncp-reality` 的首装入站。SNI 与握手目标不改监听端口、密钥、shortId、flow 或 `minClientVer`。`--port` 只改监听端口，不能与 SNI 或握手目标同时使用，也不调用 `harden`，不删除防火墙或云安全组规则。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成 SNI 与握手目标的真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。那次没有改监听端口。2026-12-05（Asia/Shanghai）在同样已接管的两台测试节点上，`inbound --apply --port` 把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。官方安装路径和实机重启失败回滚仍未覆盖，这次记录也不重测 SNI 或握手目标。可选的 Hysteria2 与双栈已经有本地夹具，但没有实机记录，不能写成已经验证。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 

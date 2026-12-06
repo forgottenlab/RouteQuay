@@ -77,6 +77,8 @@ routequay setup example-node --plan --port 8443 --server-name www.cloudflare.com
 
 `setup` **不**修改主机防火墙、SSH 配置或云安全组。安装完成后请自行核对主机防火墙与云规则；若要主机加固，另执行 `routequay harden --plan`。完整说明见 `routequay setup --help`。
 
+默认仍只安装 VLESS/REALITY。需要 UDP/Hysteria2 时显式加上 `--stack reality+hysteria2` 或 `--stack hysteria2`，并给出 `--hysteria2-port`、`--hysteria2-server-name`、`--hysteria2-cert`、`--hysteria2-key`。证书和私钥由操作员准备，程序不申请 ACME。已接管节点改用 `routequay hysteria2 --plan`。先在云安全组追加这个 UDP 端口，不要删除已有的 TCP 放行。`setup` 和 `hysteria2` 都不改防火墙或云安全组；主机防火墙只通过之后的 `harden --plan` 查看。还没有 Hysteria2 的实机记录。
+
 ## 修改已接管首装入站（`inbound`）
 
 `routequay inbound <node>` 是另一条命令，用于已经接管的节点。它可以更新 RouteQuay 首装入站（标签 `vpncp-reality`）的 `serverNames`（保持恰好一个）和 REALITY 握手目标，或者只改监听端口。配置里如果写的是 `dest`，SNI 路径就改 `dest`。`--port` 不能与 `--server-name` 或 `--reality-target` 同时使用。至少给出其中一个。`--plan` 只读。`--plan` 与 `--apply` 不能同时使用。非交互或 `--json` 必须带 `--apply`。主机名和 `host:port` 沿用空机安装的校验；改 SNI 或握手目标时，应用前还要通过 OpenSSL TLS 1.3、证书主机名和 ALPN h2 检查，失败则不改文件。成功应用后会重启 xray，并带回该入站上的每个客户端。重启失败则恢复刚才的配置，不改写这些本地文件。终端只打印路径。改 SNI 或握手目标时，监听地址、监听端口、密钥、shortId、flow 和 `minClientVer` 保持不变。其它标签会被拒绝。`setup` 和 `add-client` 在已有节点上仍然不改这些字段。这条命令不调用 `harden`，也不创建、覆盖或删除主机防火墙或云安全组规则。期望的身份或监听端口已经在服务器上时，之后的 `--apply` 只刷新本地文件，计划动作是 `finish-inbound`。不要手工删除入站变更 journal。2026-12-04（Asia/Shanghai），操作员助手在单独的沙箱工作区运行本 PR 的 CLI `61187b0`，`--data-dir` 指向已有检出节点状态，经真实 SSH 到达已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点。没有使用官方安装路径。相同身份的 `--plan` 为 `unchanged`。授权应用到 `www.microsoft.com:443`，再恢复到 `www.cloudflare.com:443`，两台都返回 `inbound-updated`，服务 `active`，`diskMatchesRunning=true`，自动带回为每个客户端写出五种文件。没有客户端握手。实机没有执行 `finish-inbound`、重启失败回滚或失败的 TLS 预检。记录见[测试说明](TESTING.zh-CN.md)。

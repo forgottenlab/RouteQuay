@@ -6,6 +6,8 @@
 
 ## 测试范围
 
+- Hysteria2 与双栈只有本地 mock 和临时证书夹具。这些检查不连接真实 SSH，不在已接管节点上改 8444 的 REALITY 入站，也不创建云安全组规则。没有 Hysteria2 实机记录，没有 QUIC 握手，也不能证明 UDP 已经可达。默认 `setup` 仍然只生成 VLESS/REALITY。
+
 - 已归档的 Ubuntu 24.04 LTS、Debian 13 实机验收：首次安装、状态校验、客户端导出、v2rayN 实际 HTTPS 请求均通过。
 - 2026-11-21（Asia/Shanghai，UTC+8）在这两台已测 VPS 上补充了有限的 Mihomo、FlClash 与 v2rayN 二维码图像导入记录。边界见下文同名小节，不扩大发行版或客户端范围，也不改写更早的安装验收。
 - 2026-11-23 复测了 FlClash 0.9.4 对官方 profile 的文件导入（两台验收节点的延迟测试成功）、Shadowrocket 的导入，以及 sing-box 1.14.4 对 Xray 26.11.9 的 REALITY 握手。结果与边界见下文同名小节，不扩大发行版范围，也不改写更早的安装验收。
