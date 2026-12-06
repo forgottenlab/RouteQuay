@@ -30,14 +30,16 @@ for (const rule of ['UUID', '私钥', '密码', '--plan', '--apply', 'minClientV
 const allowed = fences.match(/allowed-commands:[ \t]*([^\n]+)/);
 assert.ok(allowed);
 const commands = allowed[1].split(/\s+/);
-assert.deepEqual(commands, ['setup', 'status', 'endpoint', 'export', 'pull', 'add-client', 'group', 'init-config', 'harden', 'inbound']);
+assert.deepEqual(commands, ['setup', 'status', 'endpoint', 'export', 'pull', 'add-client', 'group', 'init-config', 'harden', 'inbound', 'hysteria2']);
 const help = spawnSync(process.execPath, ['apps/cli/src/vpncp.ts', '--help'], { encoding: 'utf8' });
 assert.equal(help.status, 0);
-for (const command of [...commands, 'add-member', 'remove-member', 'vless-qr', 'mihomo-provider', 'mihomo-profile', 'sing-box']) {
+for (const command of [...commands, 'add-member', 'remove-member', 'vless-qr', 'mihomo-provider', 'mihomo-profile', 'sing-box', 'hysteria2-qr', 'mihomo-dual']) {
   assert.equal(help.stdout.includes(command), true, command);
   assert.equal(skill.includes(command), true, command);
 }
 assert.equal(help.stdout.includes(shareScheme), false);
+assert.equal(skill.includes('hysteria2://'), false);
+assert.equal(help.stdout.includes('hysteria2://'), false);
 
 const template = fs.readFileSync('examples/operator-config.example.json', 'utf8');
 for (const field of ['configPath', 'knownHostsPath', 'identityFile', 'id_ed25519', '.ssh']) {

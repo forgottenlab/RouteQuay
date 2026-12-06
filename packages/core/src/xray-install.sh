@@ -52,11 +52,14 @@ install_stage binary-version
 version=$("$receipt/xray" version)
 [[ "$version" = "Xray $XRAY_VERSION "* ]] || fail 'BINARY_VERSION_MISMATCH'
 # Confirm TLS 1.3, certificate trust and SNI at the proposed REALITY target.
-install_stage reality-target
-target_check=$(timeout 15 openssl s_client -connect "$REALITY_TARGET" -servername "$SERVER_NAME" \
-  -verify_hostname "$SERVER_NAME" -verify_return_error -tls1_3 -alpn h2 </dev/null 2>&1) || fail 'REALITY_TARGET_UNVERIFIED'
-printf '%s\n' "$target_check" | grep -Fq 'ALPN protocol: h2' || fail 'REALITY_TARGET_H2_UNVERIFIED'
-unset target_check
+# Hysteria2-only installs leave SERVER_NAME empty and skip this check.
+if [ -n "${SERVER_NAME:-}" ]; then
+  install_stage reality-target
+  target_check=$(timeout 15 openssl s_client -connect "$REALITY_TARGET" -servername "$SERVER_NAME" \
+    -verify_hostname "$SERVER_NAME" -verify_return_error -tls1_3 -alpn h2 </dev/null 2>&1) || fail 'REALITY_TARGET_UNVERIFIED'
+  printf '%s\n' "$target_check" | grep -Fq 'ALPN protocol: h2' || fail 'REALITY_TARGET_H2_UNVERIFIED'
+  unset target_check
+fi
 install_stage config-generate
 python3 - "$receipt/config.json" <<'CONFIG'
 import base64
@@ -64,6 +67,17 @@ import sys
 with open(sys.argv[1], 'xb') as output:
     output.write(base64.b64decode('__CONFIG_BASE64__'))
 CONFIG
+if [ -n "${HY2_PORT:-}" ]; then
+  python3 - "$receipt/hysteria2.crt" "$receipt/hysteria2.key" <<'CERT'
+import base64
+import sys
+with open(sys.argv[1], 'xb') as cert, open(sys.argv[2], 'xb') as key:
+    cert.write(base64.b64decode('__HY2_CERT_B64__'))
+    key.write(base64.b64decode('__HY2_KEY_B64__'))
+CERT
+  publish 4 "$receipt/hysteria2.crt" 0640
+  publish 5 "$receipt/hysteria2.key" 0640
+fi
 install_stage config-validation
 "$receipt/xray" run -test -config "$receipt/config.json" >/dev/null 2>&1 || fail 'CONFIG_VALIDATION_FAILED'
 # No home directory, no login shell and no shared service identity.
@@ -97,6 +111,10 @@ publish 0 "$receipt/xray" 0755
 publish 1 "$receipt/config.json" 0600
 chown "root:$ACCOUNT" "$XRAY_CONFIG_PATH"
 chmod 0640 "$XRAY_CONFIG_PATH"
+if [ -n "${HY2_CERT_PATH:-}" ]; then
+  chown "root:$ACCOUNT" "$HY2_CERT_PATH" "$HY2_KEY_PATH"
+  chmod 0640 "$HY2_CERT_PATH" "$HY2_KEY_PATH"
+fi
 # Refresh identity/digest before the unit is made visible. chmod/chown preserve inode.
 publish 2 "$receipt/xray.service" 0644
 printf '{"transaction":"%s","version":"%s"}\n' "$JOB_ID" "$XRAY_VERSION" > "$receipt/metadata.json"
@@ -108,7 +126,15 @@ systemctl start xray >/dev/null 2>&1
 install_stage service-readiness
 ready=false
 for ((attempt=0; attempt<READY_TIMEOUT; attempt++)); do
-  if systemctl is-active --quiet xray && ss -H -ltn "sport = :$XRAY_PORT" | grep -q .; then
+  tcp_ready=true
+  udp_ready=true
+  if [ -n "${XRAY_PORT:-}" ]; then
+    ss -H -ltn "sport = :$XRAY_PORT" | grep -q . || tcp_ready=false
+  fi
+  if [ -n "${HY2_PORT:-}" ]; then
+    ss -H -lun "sport = :$HY2_PORT" | grep -q . || udp_ready=false
+  fi
+  if systemctl is-active --quiet xray && [ "$tcp_ready" = true ] && [ "$udp_ready" = true ]; then
     ready=true
     break
   fi

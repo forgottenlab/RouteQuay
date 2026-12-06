@@ -71,7 +71,8 @@ def probe():
         started = time.time() - uptime + ticks / os.sysconf('SC_CLK_TCK')
         result['diskMatchesRunning'] = max(stat.st_mtime, stat.st_ctime) <= started
     # Return only address/port strings, never process command lines.
-    result['listeners'] = [line.split()[3] for line in command('ss', '-H', '-lnt').splitlines() if len(line.split()) > 3]
+    listener_lines = command('ss', '-H', '-lnt').splitlines() + command('ss', '-H', '-lun').splitlines()
+    result['listeners'] = [line.split()[3] for line in listener_lines if len(line.split()) > 3]
     # Port only. The address in SSH_CONNECTION is not returned.
     ssh_parts = os.environ.get('SSH_CONNECTION', '').split()
     if len(ssh_parts) >= 2 and ssh_parts[-1].isdigit():

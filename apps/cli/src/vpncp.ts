@@ -5,11 +5,13 @@ import { isGroupName } from '../../../packages/core/src/client-groups.ts';
 import { isLocalLabel } from '../../../packages/core/src/xray-client.ts';
 import { InstallLayoutError, resolveStateRoot } from '../../../packages/core/src/install-layout.ts';
 import { applyOperatorSshAlias, initOperatorConfig, operatorConfigPath, operatorSshFiles, readOperatorConfig } from '../../../packages/core/src/operator-config.ts';
-import { isExportFormat } from '../../../packages/exporters/src/client-connection.ts';
+import { isCliExportFormat } from '../../../packages/exporters/src/client-connection.ts';
 import { createInstallTransport, runSetup, type SetupOptions } from '../../../packages/core/src/xray-install.ts';
 import { realityServerNameCode, realityTargetCode } from '../../../packages/core/src/xray-inbound.ts';
 import { canonicalCidr, HardenApplyError, mergeCidrs, runHarden, type HardenCommand } from '../../../packages/core/src/host-harden.ts';
 import { operatorAllowCidrs } from '../../../packages/core/src/operator-config.ts';
+import { hysteriaUdpCloudNote, hysteriaUserRefPattern, parseInstallStack, HysteriaConfigError } from '../../../packages/core/src/xray-hysteria.ts';
+import { runHysteriaAttach, type HysteriaAttachCommand } from '../../../packages/core/src/xray-hysteria-attach.ts';
 import { createInterface } from 'node:readline/promises';
 
 export const help = `routequay — 通过 OpenSSH 接管现有 Xray
@@ -17,10 +19,12 @@ export const help = `routequay — 通过 OpenSSH 接管现有 Xray
 正式命令是 routequay。vpncp 调用同一程序，保留为兼容入口。
 
   routequay setup <node> [--ssh <Host>] [--plan | --apply] [--port 8443] [--json]
+  routequay setup <node> [--stack reality|hysteria2|reality+hysteria2] [--hysteria2-port <n>] [--hysteria2-server-name <域名>] [--hysteria2-cert <文件>] [--hysteria2-key <文件>] [--hysteria2-name <email>]
+  routequay hysteria2 <node> [--plan | --apply] --port <n> --server-name <域名> --cert <文件> --key <文件> [--user <email>]
   routequay harden <node> [--ssh <Host>] [--cidr <网段>] [--plan | --apply] [--json]
   routequay status <node> [--ssh <Host>] [--json]
   routequay endpoint <node> --host <new-host> [--json]
-  routequay export <node> --to v2rayn|vless-qr|mihomo-provider|mihomo-profile|sing-box [--client <ref> | --group <name>] [--out <path>] [--json]
+  routequay export <node> --to v2rayn|vless-qr|mihomo-provider|mihomo-profile|sing-box|hysteria2|hysteria2-qr|mihomo-dual [--client <ref> | --hysteria2-user hysteria2-N-user-N | --group <name>] [--out <path>] [--json]
   routequay pull <node> [--ssh <Host>] [--client <ref> | --group <name>] [--out <目录>] [--json]
   routequay add-client <node> [--ssh <Host>] [--inbound inbound-N] [--name <email>] [--owner <标签>] [--remark <备注>] [--plan | --apply] [--json]
   routequay inbound <node> [--ssh <Host>] [--inbound inbound-N] [--port <n>] [--server-name <SNI>] [--reality-target <host:port>] [--plan | --apply] [--json]
@@ -49,6 +53,10 @@ setup 接管已有实例；干净 Debian 13 / Ubuntu 24.04 LTS 可安装固定 X
 --version <受支持版本> --ready-timeout <秒>，默认就绪等待 30 秒。
 安装参数仅用于空机，已有实例保留原配置与身份。
 REALITY 默认 www.cloudflare.com:443，执行前验证 TLS1.3 与证书，失败则停止。
+默认 setup 仍只安装 Xray VLESS/REALITY（TCP）。省略 --stack 等于 reality。只有显式 --stack hysteria2 或 --stack reality+hysteria2 才会在同一个 Xray 26.11.9 进程里增加 Hysteria2（UDP）。不安装单独的 Hysteria 或 sing-box 守护进程。不改固定版本，不改 minClientVer，不削弱 REALITY。
+Hysteria2 需要操作员提供的证书文件和域名。不申请 ACME，也不根据网络探测自动选择协议。证书路径和私钥不进入计划文本。终端只打印路径。
+已接管节点上追加 Hysteria2 使用 routequay hysteria2，不要用 setup。--plan 只读。非交互或 --json 必须带 --apply。这条命令不改已有 REALITY 入站，不调用 harden，也不创建、覆盖或删除云安全组。先在云安全组追加 UDP 端口，不要删除已有 TCP 放行。主机防火墙仍只通过 harden --plan；harden --apply 需要另一次确认，并且只追加。
+--to hysteria2 写本地 URI 文件。--to hysteria2-qr 写离线二维码 PNG。--to mihomo-dual 写一份同时包含 TCP/REALITY 与 UDP/Hysteria2 的 Mihomo profile，组类型是 select。引用是 hysteria2-N-user-N，用 --hysteria2-user 选择。分组仍然只用 inbound-N-client-N。
 endpoint 仅显式更新已接管节点的连接地址；使用原地址的可信 SSH 主机密钥，要求配置及运行状态一致。
 endpoint 不改已有本地文件，也不改 SSH 配置和历史安装日志。
 需要新地址的现行文件时再执行 pull。pull 会覆盖节点目录里的同名现行文件。
@@ -149,6 +157,38 @@ export function parseArguments(args: string[]): SetupOptions {
       if (flag === '--owner') options.ownerLabel = value;
       if (flag === '--remark') options.remark = value;
     }
+    else if (flag === '--stack') {
+      if (command !== 'setup') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      try { options.stack = parseInstallStack(value); }
+      catch (error) {
+        if (error instanceof HysteriaConfigError) throw new AdoptionError('OPTION_VALUE_INVALID');
+        throw error;
+      }
+    }
+    else if (flag === '--hysteria2-port') {
+      if (command !== 'setup') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || !/^\d+$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
+      options.hysteria2Port = Number(value);
+    }
+    else if (['--hysteria2-server-name', '--hysteria2-cert', '--hysteria2-key', '--hysteria2-name'].includes(flag)) {
+      if (command !== 'setup') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      if (flag === '--hysteria2-name' && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
+      if (flag === '--hysteria2-server-name') options.hysteria2ServerName = value;
+      if (flag === '--hysteria2-cert') options.hysteria2Cert = value;
+      if (flag === '--hysteria2-key') options.hysteria2Key = value;
+      if (flag === '--hysteria2-name') options.hysteria2Name = value;
+    }
+    else if (flag === '--hysteria2-user') {
+      if (command !== 'export' && command !== 'pull') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || !hysteriaUserRefPattern.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
+      options.hysteria2User = value;
+    }
     else if (['--ssh', '--out', '--client', '--to', '--group'].includes(flag)) {
       const value = flags[++i];
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
@@ -164,7 +204,7 @@ export function parseArguments(args: string[]): SetupOptions {
     } else throw new AdoptionError('UNKNOWN_OPTION');
   }
   if (command === 'endpoint' && !options.expectedHost) throw new AdoptionError('ENDPOINT_CONFIRMATION_REQUIRED', 3);
-  if (command === 'export' ? !isExportFormat(options.to) : options.to !== 'v2rayn') throw new AdoptionError('EXPORT_FORMAT_UNSUPPORTED');
+  if (command === 'export' ? !isCliExportFormat(options.to) : options.to !== 'v2rayn') throw new AdoptionError('EXPORT_FORMAT_UNSUPPORTED');
   if (options.plan && options.apply) throw new AdoptionError('CONFLICTING_OPTIONS');
   if (options.client && options.group) throw new AdoptionError('CONFLICTING_OPTIONS');
   if (command === 'inbound' && options.port !== undefined && (options.serverName || options.realityTarget)) throw new AdoptionError('CONFLICTING_OPTIONS');
@@ -202,15 +242,52 @@ export function parseHardenArguments(args: string[]): HardenCommand {
   options.cidrs = mergeCidrs([], options.cidrs);
   return options;
 }
+export function parseHysteriaArguments(args: string[]): HysteriaAttachCommand {
+  const [command, nodeId, ...flags] = args;
+  if (command !== 'hysteria2' || !nodeId || nodeId.startsWith('-')) throw new AdoptionError('USAGE');
+  const options: HysteriaAttachCommand = { command: 'hysteria2', nodeId };
+  const seen = new Set<string>();
+  for (let i = 0; i < flags.length; i++) {
+    const flag = flags[i];
+    if (seen.has(flag)) throw new AdoptionError('DUPLICATE_OPTION');
+    seen.add(flag);
+    if (flag === '--json') options.json = true;
+    else if (flag === '--plan') options.plan = true;
+    else if (flag === '--apply') options.apply = true;
+    else if (['--data-dir', '--ssh', '--port', '--server-name', '--cert', '--key', '--user'].includes(flag)) {
+      const value = flags[++i];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      if (flag === '--port') {
+        if (!/^\d+$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
+        options.port = Number(value);
+      }
+      if (flag === '--data-dir') options.dataDir = value;
+      if (flag === '--ssh') options.ssh = value;
+      if (flag === '--server-name') options.serverName = value;
+      if (flag === '--cert') options.cert = value;
+      if (flag === '--key') options.key = value;
+      if (flag === '--user') {
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
+        options.user = value;
+      }
+    } else throw new AdoptionError('UNKNOWN_OPTION');
+  }
+  if (options.plan && options.apply) throw new AdoptionError('CONFLICTING_OPTIONS');
+  if (options.port === undefined || !options.serverName || !options.cert || !options.key) throw new AdoptionError('HYSTERIA2_PARAMETERS_REQUIRED');
+  return options;
+}
 export function renderHardenResult(result: AdoptionResult): string {
   const cidrs = Array.isArray(result.cidrs) ? result.cidrs.filter((item): item is string => typeof item === 'string') : [];
   const ports = Array.isArray(result.xrayPorts) ? result.xrayPorts.filter((item): item is number => Number.isInteger(item)) : [];
+  const udpPorts = Array.isArray(result.xrayUdpPorts) ? result.xrayUdpPorts.filter((item): item is number => Number.isInteger(item)) : [];
   const blockers = Array.isArray(result.blockers) ? result.blockers.filter((item): item is string => typeof item === 'string') : [];
   const lines = [
     `${result.nodeId} · ${result.status}`,
     `防火墙 ${result.backend ?? '未知'} · 策略 ${result.policy ?? '未知'}`,
     `SSH 端口 ${result.sshPort ?? '未知'} · 仅密钥 ${result.sshKeyOnly ?? '未知'}`,
-    `Xray 端口 ${ports.join(', ') || '未知'} · 沙箱 ${result.sandbox ?? '未知'}`,
+    udpPorts.length
+      ? `Xray TCP ${ports.join(', ') || '无'} · UDP ${udpPorts.join(', ')} · 沙箱 ${result.sandbox ?? '未知'}`
+      : `Xray 端口 ${ports.join(', ') || '未知'} · 沙箱 ${result.sandbox ?? '未知'}`,
     `放行网段 ${cidrs.join(', ') || '未给出'}`,
     `当前会话已被覆盖 ${result.sshSourceCovered === true ? '是' : '否'} · 来源已收紧 ${result.sshSourceRestricted === true ? '是' : '否'}`,
     '云安全组 不修改 · Fail2ban 不启用'
@@ -279,8 +356,9 @@ export function renderHumanResult(result: AdoptionResult): string {
     `${result.nodeId} · ${result.status}`,
     `SSH ${result.ssh} · Xray ${result.version ?? '未知'} · 服务 ${result.service}`,
     `检查时间 ${result.checkedAt}`,
-    `客户端 ${(result.clients as string[]).join(', ') || '无'}`
+    `客户端 ${(Array.isArray(result.clients) ? result.clients : []).join(', ') || '无'}`
   ];
+  if (Array.isArray(result.hysteria2Users)) lines.push(`Hysteria2 ${result.hysteria2Users.filter((item): item is string => typeof item === 'string').join(', ') || '无'}`);
   appendGroupLines(lines, result);
   if (result.plan && typeof result.plan === 'object' && 'autoPullNote' in result.plan
       && typeof (result.plan as { autoPullNote?: unknown }).autoPullNote === 'string') {
@@ -299,7 +377,7 @@ export function renderHumanResult(result: AdoptionResult): string {
   if (typeof result.format === 'string') lines.push(`导出格式 ${result.format}`);
   else if (Array.isArray(result.formats)) lines.push(`带回格式 ${result.formats.join(', ')}`);
   if (result.code) lines.push(`原因 ${result.code}`);
-  lines.push(`未验证 ${(result.unverified as string[]).join(', ')}`);
+  lines.push(`未验证 ${(Array.isArray(result.unverified) ? result.unverified : []).join(', ')}`);
   return lines.join('\n');
 }
 function groupLabel(group: unknown): string | undefined {
@@ -358,6 +436,23 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
       console.log(command.json ? JSON.stringify(result) : renderHardenResult(result));
       return result.code ? (result.status === 'unsupported' ? 2 : 4) : 0;
     }
+    if (args[0] === 'hysteria2') {
+      const hysteriaCommand = parseHysteriaArguments(args);
+      const config = readOperatorConfig(operatorConfigPath(env));
+      const command = applyOperatorSshAlias(hysteriaCommand, config);
+      const root = resolveStateRoot(programRoot, { dataDir: command.dataDir, configuredDataDir: config?.dataDir, env });
+      const confirm = process.stdin.isTTY && !command.json && !command.plan && !command.apply ? async (plan: AdoptionResult) => {
+        console.log(`将在已接管节点追加 UDP ${plan.plan && typeof plan.plan === 'object' ? (plan.plan as { port?: number }).port ?? '' : ''} Hysteria2。`);
+        console.log('已有 REALITY 入站保持不变。不修改防火墙或 SSH，也不创建、覆盖或删除云安全组。');
+        console.log(hysteriaUdpCloudNote);
+        const prompt = createInterface({ input: process.stdin, output: process.stdout });
+        try { return /^y(?:es)?$/i.test((await prompt.question('执行此 Hysteria2 计划？[y/N] ')).trim()); }
+        finally { prompt.close(); }
+      } : undefined;
+      const result = await runHysteriaAttach(command, root, createOpenSshTransport(operatorSshFiles(config, command.nodeId)), confirm);
+      console.log(command.json ? JSON.stringify(result) : renderHumanResult(result));
+      return result.code ? (['hysteria2-added-local-handoff-failed'].includes(String(result.status)) ? 4 : 2) : 0;
+    }
     if (args[0] === 'init-config' || args[0] === 'init') {
       if (args.slice(1).some(arg => arg !== '--json')) throw new AdoptionError('UNKNOWN_OPTION');
       const configPath = initOperatorConfig(programRoot, operatorConfigPath(env));
@@ -402,7 +497,15 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
     } : undefined;
     const result = command.command === 'setup' ? await runSetup(command, root, createInstallTransport(sshFiles),
       process.stdin.isTTY && !options.json ? async plan => {
-        console.log(`安装 Xray ${plan.version} · 节点 ${plan.nodeId} · TCP ${plan.port} · REALITY ${plan.realityTarget}`);
+        if (plan.stack === 'hysteria2' && plan.hysteria2) {
+          console.log(`安装 Xray ${plan.version} · 节点 ${plan.nodeId} · 仅 UDP ${plan.hysteria2.port} · Hysteria2 ${plan.hysteria2.serverName}`);
+          console.log(hysteriaUdpCloudNote);
+        } else if (plan.stack === 'reality+hysteria2' && plan.hysteria2) {
+          console.log(`安装 Xray ${plan.version} · 节点 ${plan.nodeId} · TCP ${plan.port} · REALITY ${plan.realityTarget} · UDP ${plan.hysteria2.port} · Hysteria2 ${plan.hysteria2.serverName}`);
+          console.log(hysteriaUdpCloudNote);
+        } else {
+          console.log(`安装 Xray ${plan.version} · 节点 ${plan.nodeId} · TCP ${plan.port} · REALITY ${plan.realityTarget}`);
+        }
         console.log('将创建服务账号、配置和 systemd unit，保存恢复记录；防火墙规则需自行核对。');
         const prompt = createInterface({ input: process.stdin, output: process.stdout });
         try { return /^y(?:es)?$/i.test((await prompt.question('执行此安装计划？[y/N] ')).trim()); }
@@ -414,6 +517,7 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
     else console.log(renderHumanResult(result));
     return result.code ? (['unknown', 'failed-restored', 'rollback-failed', 'installed-local-state-incomplete',
       'adopted-local-handoff-failed', 'client-added-local-handoff-failed', 'inbound-updated-local-handoff-failed',
+      'hysteria2-added-local-handoff-failed',
       'completed-cleanup-failed', 'cleanup-failed'].includes(result.status) ? 4 : 2) : 0;
   } catch (error) {
     if (error instanceof HardenApplyError) {

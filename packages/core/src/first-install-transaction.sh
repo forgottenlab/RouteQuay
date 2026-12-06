@@ -64,6 +64,11 @@ begin_first_install() {
   config_dir=$(dirname "$XRAY_CONFIG_PATH")
   receipt="/var/backups/vpn-control-plane-$JOB_ID"
   targets=("$binary" "$XRAY_CONFIG_PATH" "$unit" "$CLIENT_LINKS_PATH")
+  expected_absent=4
+  if [ -n "${HY2_CERT_PATH:-}" ]; then
+    targets+=("$HY2_CERT_PATH" "$HY2_KEY_PATH")
+    expected_absent=6
+  fi
   for item in "${targets[@]}" "$receipt" "$DEPLOY_DIR"; do
     [ "$(realpath -m -- "$item")" = "$item" ] && [ ! -L "$item" ] || fail "Unexpected path or symlink."
   done
@@ -84,8 +89,17 @@ begin_first_install() {
   [[ ${XRAY_RELEASE_SHA256:-} =~ ^[0-9a-fA-F]{64}$ ]] || fail "Verified release digest required."
   [ "$(systemctl show xray.service --property=LoadState --value)" = not-found ] || fail "Existing Xray unit."
   ! command -v xray >/dev/null || fail "Existing Xray installation."
-  listeners=$(ss -H -ltn "sport = :$XRAY_PORT")
-  [ -z "$listeners" ] || fail "Planned port already in use."
+  if [ -n "${XRAY_PORT:-}" ]; then
+    listeners=$(ss -H -ltn "sport = :$XRAY_PORT")
+    [ -z "$listeners" ] || fail "Planned port already in use."
+  fi
+  if [ -n "${HY2_PORT:-}" ]; then
+    hy_listeners=$(ss -H -lun "sport = :$HY2_PORT")
+    [ -z "$hy_listeners" ] || fail "Planned port already in use."
+  fi
+  if [ -z "${XRAY_PORT:-}" ] && [ -z "${HY2_PORT:-}" ]; then
+    fail "Planned port already in use."
+  fi
   for file in "${targets[@]}"; do [ ! -e "$file" ] || fail "Existing install target."; done
   [ -d /usr/local/bin ] && [ -d /usr/local/etc ] || fail "Missing system directory."
   mkdir -m 700 -- "$receipt" || fail "Receipt already exists or is unavailable."
@@ -94,7 +108,7 @@ begin_first_install() {
     if [ ! -d "$dir" ]; then printf '%s\n' "$dir" >> "$receipt/new-dirs"; fi
   done
   printf '%s\n' "node=$NODE_ID" "job=$JOB_ID" "xray-unit=not-found" "listener=absent" "${targets[@]/#/absent=}" > "$receipt/baseline"
-  [ "$(grep -c '^absent=' "$receipt/baseline")" = 4 ] || fail "Baseline verification failed."
+  [ "$(grep -c '^absent=' "$receipt/baseline")" = "$expected_absent" ] || fail "Baseline verification failed."
   trap finish_first_install EXIT
   trap 'exit 1' HUP INT TERM
   mkdir -p -- "$config_dir" "$DEPLOY_DIR"

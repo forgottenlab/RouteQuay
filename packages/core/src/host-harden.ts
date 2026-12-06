@@ -5,6 +5,7 @@ import {
   AdoptionError, configDigest, createOpenSshTransport, prepareSshConnect, withNodeLock,
   type AdoptionResult, type Probe, type SshClientFiles, type SshTarget
 } from './xray-adoption.ts';
+import { managedHysteriaUdpPorts } from './xray-hysteria.ts';
 
 const safetyCodes = new Set([
   'HARDEN_SSH_PATH_UNCOVERED', 'HARDEN_SSH_LOCKOUT_RISK', 'HARDEN_SSH_PORT_MISMATCH',
@@ -39,10 +40,11 @@ export type HardenRequest = {
   cidrs: string[];
   sshPort: number;
   xrayPorts: number[];
+  xrayUdpPorts?: number[];
   expectedFirewallHash?: string;
   expectedPreflightHash?: string | null;
 };
-export type HardenAction = { op: string; backend?: string; port?: number; cidr?: string };
+export type HardenAction = { op: string; backend?: string; port?: number; cidr?: string; transport?: 'tcp' | 'udp' };
 export type HardenRemote = {
   ok?: boolean;
   code?: string;
@@ -56,6 +58,7 @@ export type HardenRemote = {
   policy?: string;
   sshPort?: number | null;
   xrayPorts?: number[];
+  xrayUdpPorts?: number[];
   cidrs?: string[];
   sshSourceCovered?: boolean;
   sshSourceRestricted?: boolean;
@@ -164,6 +167,13 @@ export function managedXrayPorts(config: unknown): number[] {
   return ports;
 }
 
+export function managedXrayListeners(config: unknown): Array<{ port: number; transport: 'tcp' | 'udp' }> {
+  return [
+    ...managedXrayPorts(config).map(port => ({ port, transport: 'tcp' as const })),
+    ...managedHysteriaUdpPorts(config).map(port => ({ port, transport: 'udp' as const }))
+  ];
+}
+
 export function hardenRemoteScript(): string {
   const preflight = readFileSync(new URL('./install-preflight.py', import.meta.url), 'utf8');
   const harden = readFileSync(new URL('./host-harden.py', import.meta.url), 'utf8');
@@ -213,8 +223,10 @@ export async function runHarden(options: HardenCommand, root = '.', transport: H
   if (probe.layout !== 'single-file' || !probe.config) {
     return baseResult(options.nodeId, 'unsupported', false, 'LAYOUT_UNSUPPORTED');
   }
-  const ports = managedXrayPorts(probe.config);
-  const planned = await inspectPlan(options, target, probe, state, ports, transport);
+  const listeners = managedXrayListeners(probe.config);
+  const ports = listeners.filter(item => item.transport === 'tcp').map(item => item.port);
+  const udpPorts = listeners.filter(item => item.transport === 'udp').map(item => item.port);
+  const planned = await inspectPlan(options, target, probe, state, ports, udpPorts, transport);
   if (options.plan) return planned.view;
   if (planned.blockers.length) throw new AdoptionError(planned.blockers[0]!, hardenExitCode(planned.blockers[0]));
   assertAddOnly(planned.remote.actions);
@@ -222,15 +234,15 @@ export async function runHarden(options: HardenCommand, root = '.', transport: H
   return withNodeLock(directory, () => {
     const fresh = transport.probe(target);
     if (fresh.layout !== 'single-file' || !fresh.config) throw new AdoptionError('LAYOUT_UNSUPPORTED', 3);
-    if (JSON.stringify(managedXrayPorts(fresh.config)) !== JSON.stringify(ports)) throw new AdoptionError('HARDEN_BASELINE_CHANGED', 3);
-    const again = inspectPlan(options, target, fresh, readSavedState(directory, options.nodeId), ports, transport);
+    if (JSON.stringify(managedXrayListeners(fresh.config)) !== JSON.stringify(listeners)) throw new AdoptionError('HARDEN_BASELINE_CHANGED', 3);
+    const again = inspectPlan(options, target, fresh, readSavedState(directory, options.nodeId), ports, udpPorts, transport);
     if (again.blockers.length) throw new AdoptionError(again.blockers[0]!, hardenExitCode(again.blockers[0]));
     if (again.remote.firewallHash !== planned.remote.firewallHash) throw new AdoptionError('HARDEN_BASELINE_CHANGED', 3);
     assertAddOnly(again.remote.actions);
     let applied: HardenRemote;
     try {
       applied = transport.invoke(target, {
-        mode: 'apply', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports,
+        mode: 'apply', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports, xrayUdpPorts: udpPorts,
         expectedFirewallHash: again.remote.firewallHash, expectedPreflightHash: again.remote.preflightFirewallHash ?? null
       });
     } catch (error) {
@@ -260,20 +272,20 @@ export async function runHarden(options: HardenCommand, root = '.', transport: H
     if (final.layout !== 'single-file' || !final.config) {
       throw new HardenApplyError('HARDEN_POSTCHECK_UNVERIFIED', changed);
     }
-    const finalBlockers = localBlockers(state, final, managedXrayPorts(final.config));
+    const finalBlockers = localBlockers(state, final, managedXrayListeners(final.config));
     if (finalBlockers.length) throw new HardenApplyError(finalBlockers[0]!, changed, finalBlockers);
     return viewOf(options.nodeId, changed ? 'hardened' : 'unchanged', changed, applied, []);
   });
 }
 
 function inspectPlan(options: HardenCommand, target: SshTarget, probe: Probe, state: SavedState, ports: number[],
-  transport: HardenTransport): { view: AdoptionResult; remote: HardenRemote; blockers: string[] } {
-  const remote = transport.invoke(target, { mode: 'plan', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports });
+  udpPorts: number[], transport: HardenTransport): { view: AdoptionResult; remote: HardenRemote; blockers: string[] } {
+  const remote = transport.invoke(target, { mode: 'plan', cidrs: options.cidrs, sshPort: target.port, xrayPorts: ports, xrayUdpPorts: udpPorts });
   if (remote.ok === false) {
     const code = safeHardenCode(remote.code, 'HARDEN_REMOTE_FAILED');
     throw new AdoptionError(code, hardenExitCode(code));
   }
-  const blockers = unique([...localBlockers(state, probe, ports), ...readBlockers(remote)]);
+  const blockers = unique([...localBlockers(state, probe, [...ports.map(port => ({ port, transport: 'tcp' as const })), ...udpPorts.map(port => ({ port, transport: 'udp' as const }))]), ...readBlockers(remote)]);
   return { remote, blockers, view: viewOf(options.nodeId, 'planned', false, remote, blockers) };
 }
 
@@ -281,11 +293,11 @@ function readBlockers(remote: HardenRemote): string[] {
   return Array.isArray(remote.blockers) ? unique(remote.blockers.map(code => safeHardenCode(code, 'HARDEN_REMOTE_FAILED'))) : [];
 }
 
-function localBlockers(state: SavedState, probe: Probe, ports: number[]): string[] {
+function localBlockers(state: SavedState, probe: Probe, listeners: Array<{ port: number; transport: 'tcp' | 'udp' }>): string[] {
   const blockers: string[] = [];
   if (state.hash !== configDigest(probe.config)) blockers.push('REMOTE_BASELINE_CHANGED');
   if (probe.service !== 'active' || probe.diskMatchesRunning !== true) blockers.push('RUNNING_CONFIG_UNVERIFIED');
-  if (!ports.length) blockers.push('HARDEN_XRAY_PORT_UNKNOWN');
+  if (!listeners.length) blockers.push('HARDEN_XRAY_PORT_UNKNOWN');
   return blockers;
 }
 
@@ -302,7 +314,8 @@ function viewOf(nodeId: string, status: string, changed: boolean, remote: Harden
   const actions = Array.isArray(remote.actions) ? remote.actions.map(action => ({
     op: action.op, ...(action.backend ? { backend: action.backend } : {}),
     ...(Number.isInteger(action.port) ? { port: action.port } : {}),
-    ...(typeof action.cidr === 'string' ? { cidr: action.cidr } : {})
+    ...(typeof action.cidr === 'string' ? { cidr: action.cidr } : {}),
+    ...(action.transport === 'udp' ? { transport: 'udp' as const } : {})
   })) : [];
   return {
     schemaVersion: 'vpncp-result-v1', nodeId, operation: 'harden', status, changed,
@@ -310,6 +323,7 @@ function viewOf(nodeId: string, status: string, changed: boolean, remote: Harden
     backend: remote.backend ?? null, firewall: remote.firewall ?? 'unknown',
     policy: remote.policy ?? 'unknown', sshPort: remote.sshPort ?? null,
     xrayPorts: Array.isArray(remote.xrayPorts) ? remote.xrayPorts : [],
+    xrayUdpPorts: Array.isArray(remote.xrayUdpPorts) ? remote.xrayUdpPorts : [],
     cidrs: Array.isArray(remote.cidrs) ? remote.cidrs : [],
     sshSourceCovered: remote.sshSourceCovered === true,
     sshSourceRestricted: remote.sshSourceRestricted === true,
