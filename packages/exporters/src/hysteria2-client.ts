@@ -52,11 +52,17 @@ export function endpointHost(server: string): string {
 }
 
 export function renderHysteria2Uri(spec: Hysteria2ConnectionSpec): string {
+  // Official Hysteria2 URI query. pinSHA256 is the server-certificate SHA-256.
+  // insecure is not set. alpn is kept for clients that already read it.
+  if (!spec.certificateFingerprint || !/^[0-9a-f]{64}$/.test(spec.certificateFingerprint)) {
+    throw new Error("HYSTERIA2_CERT_UNAVAILABLE");
+  }
   const user = encodeURIComponent(spec.password);
   const host = endpointHost(spec.server);
   const sni = encodeURIComponent(spec.serverName);
+  const pin = encodeURIComponent(spec.certificateFingerprint);
   const label = encodeURIComponent(`${spec.nodeId}-udp-hysteria2`);
-  return `hysteria2://${user}@${host}:${spec.port}?sni=${sni}&alpn=h3#${label}`;
+  return `hysteria2://${user}@${host}:${spec.port}?sni=${sni}&alpn=h3&pinSHA256=${pin}#${label}`;
 }
 
 export function hysteria2UriFileName(userRef: string): string {

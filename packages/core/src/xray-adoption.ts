@@ -623,8 +623,7 @@ function hysteriaArtifactFiles(directory: string, out: string | undefined, nodeI
   changed: boolean; outputFiles: Array<{ format: string; path: string; status: string }>; outputDirectory: string; formats: string[]; userRef: string;
 } {
   const user = selectHysteriaUser(users, userRef);
-  const writesMihomo = mode === 'dual' || mode === 'pull';
-  if (writesMihomo && !fingerprint) fail('HYSTERIA2_CERT_UNAVAILABLE');
+  if (!fingerprint) fail('HYSTERIA2_CERT_UNAVAILABLE');
   const spec = hysteriaSpec(nodeId, server, probe, user, fingerprint);
   const targetDirectory = out ? resolve(out) : directory;
   if (out) {
