@@ -60,7 +60,7 @@ Path A 是产品。不加载本技能时，`routequay` 仍然完整可用。本�
 
 ## 命令
 
-`example-node` 是操作员自己的 SSH 主机别名，不是预设服务器。省略 `--out` 时，文件写到当前私有数据目录；CLI 会打印路径。操作员没有指定目录时，不要另选一个目录。带 `--out` 时，那个目录必须已经存在。
+`example-node` 是操作员自己的 SSH 主机别名，不是预设服务器。省略 `--out` 时，文件写到当前私有数据目录；CLI 会打印路径。操作员没有指定目录时，不要另选一个目录。带 `--out` 时，不要新建目录。路径已经是目录时，在里面写入默认文件名。单次 `export` 的路径还不存在时，把它当作文件路径，父目录必须已经存在。`pull`、带 `--group` 的 `export`，以及 Hysteria2 的 `--out`，都必须是已经存在的目录。
 
 ```text
 allowed-commands: setup status endpoint export pull add-client group init-config harden inbound hysteria2
@@ -98,7 +98,7 @@ routequay init-config
 
 `endpoint` 的形状是 `routequay endpoint <node> --host`，后面只接操作员这次给出的地址。不要把示例词当成主机名，也不要使用文档里的保留地址。
 
-`pull` 写五种现行文件，只打印目录和路径。`export` 只写一种。`--to` 只能是 `v2rayn`、`vless-qr`、`mihomo-provider`、`mihomo-profile`、`sing-box`。多于一个客户端时必须带 `--client` 或 `--group`，不要猜测。两者不能同时使用。带 `--group` 时，`export` 的 `--out` 必须是已经存在的目录。内容不同时 `export` 返回 `OUTPUT_EXISTS`，不要删掉已有文件再重试。多个客户端却没选择时，带回失败的代码是 `CLIENT_SELECTION_REQUIRED`，再按操作员给出的 ref 或分组名执行。
+`pull` 写五种现行文件，只打印目录和路径。`export` 只写一种。`--to` 只能是 `v2rayn`、`vless-qr`、`mihomo-provider`、`mihomo-profile`、`sing-box`。多于一个客户端时必须带 `--client` 或 `--group`，不要猜测。两者不能同时使用。带 `--group` 时，`export` 的 `--out` 必须是已经存在的目录。不带 `--group` 时，REALITY 的 `--out` 如果已经是目录，也会在里面写入该格式的默认文件名，并且不会新建这个目录。内容不同时 `export` 返回 `OUTPUT_EXISTS`，不要删掉已有文件再重试。多个客户端却没选择时，带回失败的代码是 `CLIENT_SELECTION_REQUIRED`，再按操作员给出的 ref 或分组名执行。
 
 `add-client` 在已经接管的节点上追加一个人或一台设备。只有一个受支持的入站时可以省略 `--inbound`。多个入站时使用 `inbound-N`。`--name` 是服务器上的 email。`--owner` 和 `--remark` 只留在本机，CLI 不打印它们，不要从磁盘读回来。`add-client` 不修改 SNI、握手目标、私钥、shortId、端口或 `minClientVer`。
 

@@ -141,7 +141,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 
 ## 客户端导出
 
-`routequay export <node> --to <格式>` 只把一种文件写到私有目录，终端只打印路径，不打印 URI、YAML、JSON、UUID、密钥或 shortId。`--out` 可指定其他文件路径。内容相同则保留原文件；内容不同则拒绝并返回 `OUTPUT_EXISTS`。
+`routequay export <node> --to <格式>` 只把一种文件写到私有目录，终端只打印路径，不打印 URI、YAML、JSON、UUID、密钥或 shortId。`--out` 可指定其他文件路径。该路径如果已经是目录，就在目录里写入这种格式的默认文件名，并把目录收紧为仅当前用户可访问；命令不会为了这条路径新建目录。路径还不存在时仍视为文件路径，其父目录必须已经存在。内容相同则保留原文件；内容不同则拒绝并返回 `OUTPUT_EXISTS`。
 
 `routequay add-client <node>` 在已经接管的节点上为一个人或一台设备追加客户端。入站继续共用端口和 REALITY 参数。新客户端是一条新记录，之后用 `inbound-N-client-N` 选择。已有客户端的标识保持不变。这条命令不轮换私钥、shortId、服务器名或端口，也不修改 `minClientVer`。`--plan` 只读。非交互执行必须带 `--apply`。`--name` 是写到服务器上的 email，省略时为 `client-N`。`--owner` 和 `--remark` 只作为本地标注，不上传，也不出现在终端输出里。确认执行后会重启 xray，并把这个新客户端的五种文件写到私有数据目录。人类可读输出和 `--json` 只打印路径。远端回滚没有完成时，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。
 
