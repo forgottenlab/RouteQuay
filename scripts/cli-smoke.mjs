@@ -15,7 +15,7 @@ assert.equal(pull.stdout.includes('vless://'),false);
 const grouped=spawnSync(process.execPath,[cli,'group','fixture','list','--json'],{encoding:'utf8'});
 assert.equal(grouped.status,2);assert.equal(JSON.parse(grouped.stdout).code,'SETUP_REQUIRED');
 assert.equal(grouped.stdout.includes('vless://'),false);
-for (const format of ['vless-qr','mihomo-provider','mihomo-profile','sing-box']) {
+for (const format of ['vless-qr','mihomo-provider','mihomo-profile','sing-box','hysteria2','hysteria2-qr','mihomo-dual']) {
   const accepted=spawnSync(process.execPath,[cli,'export','fixture','--to',format,'--json'],{encoding:'utf8'});
   assert.equal(accepted.status,2);assert.equal(JSON.parse(accepted.stdout).code,'SETUP_REQUIRED');
   assert.equal(accepted.stdout.includes('vless://'),false);

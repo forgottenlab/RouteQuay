@@ -36,6 +36,19 @@ test('hysteria2 URI is labeled and does not disable certificate checks', () => {
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 });
 
+test('Mihomo pins a supplied certificate fingerprint without skipping verification', () => {
+  const fingerprint = 'ab'.repeat(32);
+  const yaml = renderMihomoDualProfile(reality(), hysteria2ConnectionSpec({
+    ...hysteria(), certificateFingerprint: fingerprint
+  }));
+  assert.match(yaml, new RegExp(`fingerprint: "${fingerprint}"`));
+  assert.match(yaml, /skip-cert-verify: false/);
+  assert.equal(yaml.includes('skip-cert-verify: true'), false);
+  assert.equal(yaml.includes('ca-str:'), false);
+  assert.equal(yaml.includes('BEGIN CERTIFICATE'), false);
+  assert.equal(yaml.includes(fingerprint), true);
+});
+
 test('dual Mihomo profile keeps REALITY ML-KEM and verifies the Hysteria2 certificate', () => {
   const yaml = renderMihomoDualProfile(reality(), hysteria());
   assert.match(yaml, /TCP\/REALITY/);
@@ -46,6 +59,9 @@ test('dual Mihomo profile keeps REALITY ML-KEM and verifies the Hysteria2 certif
   assert.match(yaml, /support-x25519mlkem768: true/);
   assert.match(yaml, /skip-cert-verify: false/);
   assert.equal(yaml.includes('skip-cert-verify: true'), false);
+  assert.equal(/^\s+fingerprint:/m.test(yaml), false);
+  assert.equal(yaml.includes('ca-str:'), false);
+  assert.equal(yaml.includes('BEGIN CERTIFICATE'), false);
   assert.equal(yaml.includes('minClientVer'), false);
   assert.match(yaml, /MATCH,rq-node-a-dual-select/);
 });

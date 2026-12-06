@@ -5,10 +5,10 @@ import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AdoptionError, configDigest, type AdoptionTransport, type Probe, type SshTarget } from '../../../packages/core/src/xray-adoption.ts';
+import { AdoptionError, configDigest, runAdoption, type AdoptionTransport, type Probe, type SshTarget } from '../../../packages/core/src/xray-adoption.ts';
 import { generateInstallScript, installPlan, runSetup, type InstallInspection, type InstallTransport } from '../../../packages/core/src/xray-install.ts';
 import { runHysteriaAttach } from '../../../packages/core/src/xray-hysteria-attach.ts';
-import { hysteria2Inbound } from '../../../packages/core/src/xray-hysteria.ts';
+import { hysteria2Inbound, hysteriaCertificateFingerprint } from '../../../packages/core/src/xray-hysteria.ts';
 import { renderHumanResult } from '../src/vpncp.ts';
 
 const scriptPath = join(import.meta.dirname, '../../../packages/core/src/xray-hysteria.py');
@@ -216,6 +216,61 @@ test('attach plan does not change REALITY and apply appends one inbound', async 
   const files = appliedResult.outputFiles as Array<{ path: string }>;
   assert.equal(files.length, 3);
   assert.equal(files.every(file => human.includes(file.path)), true);
+});
+
+test('export accepts hysteria2 formats and refuses to replace different bytes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rq-hy2-export-'));
+  const material = certificate(dir, 'hy2.example.test');
+  const hysteria = hysteria2Inbound({ port: 2443, serverName: 'hy2.example.test', user: 'user-1', auth: 'fixture-auth-value-0001' });
+  const config = { inbounds: [realityInbound(), hysteria], outbounds: [{ protocol: 'freedom', tag: 'direct' }] };
+  const node = join(dir, 'local/private/cli-nodes/adopted');
+  mkdirSync(node, { recursive: true });
+  const savedTarget = { alias: 'adopted', host: '192.0.2.20', user: 'root', port: 22 };
+  const probe = (): Probe => ({
+    loadState: 'loaded', service: 'active', user: 'vcp', group: 'vcp', version: 'Xray 26.11.9',
+    configPath: '/usr/local/etc/xray/config.json', permissions: { uid: 0, gid: 0, mode: '0o640' },
+    config: structuredClone(config), listeners: ['0.0.0.0:8443', '0.0.0.0:2443'], diskMatchesRunning: true,
+    layout: 'single-file', sshListenPort: 22
+  });
+  writeFileSync(join(node, 'state.local.json'), JSON.stringify({
+    schemaVersion: 'vpncp-adoption-v1', nodeId: 'adopted', target: savedTarget, hash: configDigest(config), probe: probe()
+  }));
+  const transport: AdoptionTransport = {
+    resolve: alias => ({ alias, host: savedTarget.host, user: savedTarget.user, port: savedTarget.port }),
+    probe
+  };
+  const exported = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport);
+  assert.equal(exported.status, 'exported');
+  assert.equal(runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport).status, 'unchanged');
+  const qr = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2-qr' }, dir, transport);
+  assert.equal(qr.status, 'exported');
+  assert.equal(runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2-qr' }, dir, transport).status, 'unchanged');
+  const dual = runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual' }, dir, transport);
+  assert.equal(dual.status, 'exported');
+  const dualPath = (dual.outputFiles as Array<{ path: string }>).find(file => file.path.endsWith('.yaml'))?.path;
+  assert.ok(dualPath);
+  const before = readFileSync(dualPath, 'utf8');
+  assert.match(before, /skip-cert-verify: false/);
+  assert.equal(/^\s+fingerprint:/m.test(before), false);
+  assert.equal(before.includes('BEGIN CERTIFICATE'), false);
+  const human = renderHumanResult(exported);
+  assert.equal(/hysteria2:\/\//.test(human), false);
+  assert.equal(human.includes('BEGIN CERTIFICATE'), false);
+  writeFileSync(join(node, 'hysteria2-2-user-1.udp-hysteria2.txt'), 'different\n');
+  assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport)), 'OUTPUT_EXISTS');
+  assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual', hysteria2Ca: material.key }, dir, transport)), 'HYSTERIA2_CERT_UNAVAILABLE');
+  const pulled = runAdoption({ command: 'pull', nodeId: 'adopted', hysteria2Ca: material.cert }, dir, transport);
+  const pinned = readFileSync(join(node, 'dual.tcp-reality+udp-hysteria2.mihomo-profile.yaml'), 'utf8');
+  const fingerprint = hysteriaCertificateFingerprint(readFileSync(material.cert, 'utf8'));
+  assert.match(pinned, new RegExp(`fingerprint: "${fingerprint}"`));
+  assert.match(pinned, /skip-cert-verify: false/);
+  assert.equal(pinned.includes('BEGIN CERTIFICATE'), false);
+  assert.equal(pinned.includes('BEGIN PRIVATE KEY'), false);
+  const pulledHuman = renderHumanResult(pulled);
+  assert.equal(/hysteria2:\/\//.test(pulledHuman), false);
+  assert.equal(pulledHuman.includes(fingerprint), false);
+  assert.equal(pulledHuman.includes('BEGIN CERTIFICATE'), false);
+  assert.equal(runAdoption({ command: 'export', nodeId: 'adopted', to: 'mihomo-dual' }, dir, transport).status, 'unchanged');
 });
 
 test('remote append refuses a REALITY mutation and accepts an append', () => {

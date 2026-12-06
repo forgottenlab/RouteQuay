@@ -40,6 +40,10 @@ for (const command of [...commands, 'add-member', 'remove-member', 'vless-qr', '
 assert.equal(help.stdout.includes(shareScheme), false);
 assert.equal(skill.includes('hysteria2://'), false);
 assert.equal(help.stdout.includes('hysteria2://'), false);
+for (const token of ['--hysteria2-ca', 'fingerprint', 'skip-cert-verify']) {
+  assert.equal(help.stdout.includes(token), true, token);
+  assert.equal(skill.includes(token), true, token);
+}
 
 const template = fs.readFileSync('examples/operator-config.example.json', 'utf8');
 for (const field of ['configPath', 'knownHostsPath', 'identityFile', 'id_ed25519', '.ssh']) {

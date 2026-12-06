@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { managedXrayListeners, managedXrayPorts } from '../src/host-harden.ts';
 import { redactSensitiveText } from '../src/redaction.ts';
 import { readLiveInboundIdentity } from '../src/xray-inbound.ts';
 import {
-  hysteria2Inbound, managedHysteriaUdpPorts, parseInstallStack, realityInboundUnchanged
+  HysteriaConfigError, hysteria2Inbound, hysteriaCertificateFingerprint, managedHysteriaUdpPorts, parseInstallStack,
+  readHysteriaMaterial, realityInboundUnchanged
 } from '../src/xray-hysteria.ts';
 
 const pair = generateKeyPairSync('x25519');
@@ -52,6 +57,24 @@ test('append refuses a REALITY byte change', () => {
   const added = { inbounds: [realityInbound(), hysteria2Inbound({ port: 2443, serverName: 'hy2.example.test', user: 'user-1', auth: 'fixture-auth-value-0001' })] };
   assert.equal(realityInboundUnchanged(baseline, added), true);
   assert.equal(JSON.stringify(added.inbounds[0]), JSON.stringify(baseline.inbounds[0]));
+});
+
+test('a multi-attribute subject still matches its IP SAN and DNS SAN', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rq-hy2-name-'));
+  const cert = join(dir, 'leaf.crt');
+  const key = join(dir, 'leaf.key');
+  const result = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+    '-days', '30', '-subj', '/CN=192.0.2.10/O=RouteQuay Fixture/C=US',
+    '-addext', 'subjectAltName=IP:192.0.2.10,DNS:hy2.example.test'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readHysteriaMaterial(cert, key, '192.0.2.10').certificateSha256.length, 64);
+  assert.equal(readHysteriaMaterial(cert, key, 'hy2.example.test').keySha256.length, 64);
+  for (const name of ['other.example.test', '192.0.2.1']) {
+    assert.throws(() => readHysteriaMaterial(cert, key, name), (error: unknown) => error instanceof HysteriaConfigError && error.code === 'HYSTERIA2_CERT_NAME_MISMATCH');
+  }
+  const pem = readHysteriaMaterial(cert, key, 'hy2.example.test').certificatePem;
+  assert.match(hysteriaCertificateFingerprint(pem), /^[0-9a-f]{64}$/);
+  assert.throws(() => hysteriaCertificateFingerprint(readHysteriaMaterial(cert, key, 'hy2.example.test').keyPem), (error: unknown) => error instanceof HysteriaConfigError && error.code === 'HYSTERIA2_CERT_UNAVAILABLE');
 });
 
 test('redacts hysteria2 URIs and auth fields', () => {
