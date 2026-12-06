@@ -7,7 +7,7 @@ import {
 } from './xray-adoption.ts';
 import {
   generateHysteriaAuth, hysteria2CertPath, hysteria2Inbound, hysteria2KeyPath, hysteria2Tag, hysteriaUdpCloudNote,
-  hysteriaUserCandidates, hysteriaUserNameCode, HysteriaConfigError, readHysteriaCertificateFile, readHysteriaMaterial, realityInboundUnchanged,
+  hysteriaCertificateFingerprint, hysteriaUserCandidates, hysteriaUserNameCode, HysteriaConfigError, readHysteriaCertificateFile, readHysteriaMaterial, realityInboundUnchanged,
   validateHysteriaListenPort, type HysteriaMaterial
 } from './xray-hysteria.ts';
 
@@ -102,8 +102,9 @@ export async function runHysteriaAttach(options: HysteriaAttachCommand, root = '
     if (!same) throw new AdoptionError('HYSTERIA2_ALREADY_PRESENT', 3);
     const unchanged = planned(options, probe, user, material, 'unchanged');
     if (options.plan || !options.apply) return unchanged;
-    rememberHysteriaCertificate(directory, options.ca ? readHysteriaCertificateFile(options.ca) : material.certificatePem);
-    const wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, probe);
+    const leaf = rememberHysteriaCertificate(directory, material.certificatePem);
+    const pin = options.ca ? hysteriaCertificateFingerprint(readHysteriaCertificateFile(options.ca)) : leaf;
+    const wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, probe, pin);
     return { ...unchanged, outputFiles: wrote.outputFiles, outputDirectory: wrote.outputDirectory, formats: wrote.formats, hysteria2User: wrote.userRef };
   }
   const auth = journal?.auth ?? generateHysteriaAuth();
@@ -153,8 +154,9 @@ export async function runHysteriaAttach(options: HysteriaAttachCommand, root = '
     privateWrite(statePath, data, true);
     let wrote;
     try {
-      rememberHysteriaCertificate(directory, options.ca ? readHysteriaCertificateFile(options.ca) : material.certificatePem);
-      wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, after);
+      const leaf = rememberHysteriaCertificate(directory, material.certificatePem);
+      const pin = options.ca ? hysteriaCertificateFingerprint(readHysteriaCertificateFile(options.ca)) : leaf;
+      wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, after, pin);
     }
     catch (error) {
       return { ...view, status: 'hysteria2-added-local-handoff-failed', changed: true, code: 'HYSTERIA2_LOCAL_HANDOFF_FAILED',

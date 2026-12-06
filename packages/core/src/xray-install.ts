@@ -298,9 +298,9 @@ export async function runSetup(options: SetupOptions, root = '.', transport: Ins
     try {
       adopted = runAdoption({ ...options, command: 'setup', plan: false }, root, transport);
       if (!adopted.managed || adopted.service !== 'active' || adopted.diskMatchesRunning !== true) refuse('POST_INSTALL_READINESS_UNVERIFIED');
-      if (material) rememberHysteriaCertificate(resolve(root, 'local/private/cli-nodes', options.nodeId),
-        options.hysteria2Ca ? readHysteriaCertificateFile(options.hysteria2Ca) : material.certificatePem);
-      exported = runAdoption({ command: 'pull', nodeId: options.nodeId, ssh: options.ssh }, root, transport);
+      if (material) rememberHysteriaCertificate(resolve(root, 'local/private/cli-nodes', options.nodeId), material.certificatePem);
+      exported = runAdoption({ command: 'pull', nodeId: options.nodeId, ssh: options.ssh,
+        ...(options.hysteria2Ca ? { hysteria2Ca: options.hysteria2Ca } : {}) }, root, transport);
     } catch (error) {
       return { ...status, status: 'installed-local-state-incomplete', code: 'INSTALL_LOCAL_HANDOFF_FAILED', changed: true,
         localHandoffCode: error instanceof AdoptionError ? error.code : 'LOCAL_OPERATION_FAILED',

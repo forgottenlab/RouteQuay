@@ -35,6 +35,7 @@ export type Probe = {
   version: string | null; configPath: string | null;
   permissions: { uid: number; gid: number; mode: string } | null;
   config: any; listeners: string[]; diskMatchesRunning: boolean; layout?: string; sshListenPort?: number;
+  hysteria2CertificateFingerprint?: string;
   install?: import('./xray-install.ts').InstallInspection;
 };
 export type ClientApplyStatus = 'ROUTEQUAY_CLIENT_APPLIED' | 'ROUTEQUAY_CLIENT_RESTORED' | 'ROUTEQUAY_CLIENT_REFUSED' | 'ROUTEQUAY_CLIENT_ROLLBACK_FAILED';
@@ -497,11 +498,8 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
     const realitySpec = realityCandidate && (mode === 'dual' || (mode === 'pull' && candidates.length === 1))
       ? connectionSpec(options.nodeId, target.host, probe, realityCandidate) : undefined;
     if (readFileSync(statePath, 'utf8') !== originalState) fail('LOCAL_STATE_CHANGED', 3);
-    const bundle = hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, mode, realitySpec, hysteriaExportFingerprint(directory, options.hysteria2Ca));
-    if (options.hysteria2Ca) {
-      try { rememberHysteriaCertificate(directory, readHysteriaCertificateFile(options.hysteria2Ca)); }
-      catch (error) { if (error instanceof HysteriaConfigError) fail(error.code, error.exitCode); throw error; }
-    }
+    const bundle = hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, mode, realitySpec, hysteriaExportFingerprint(directory, options.hysteria2Ca, probe));
+    rememberLiveHysteriaFingerprint(directory, probe);
     return { ...result, status: bundle.changed ? 'exported' : 'unchanged', changed: bundle.changed, outputFile: bundle.outputFiles[0]?.path,
       outputFiles: bundle.outputFiles, outputDirectory: bundle.outputDirectory, formats: bundle.formats, hysteria2User: bundle.userRef,
       ...(realityCandidate && mode === 'dual' ? { client: realityCandidate.ref } : {}) };
@@ -542,11 +540,8 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
   if (options.command === 'pull') {
     if (hysteriaUsers.length) selectHysteriaUser(hysteriaUsers, options.hysteria2User);
     const wrote = writeBringBackFiles(directory, options.out, selected.ref, spec);
-    const extra = hysteriaUsers.length ? hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, 'pull', spec, hysteriaExportFingerprint(directory, options.hysteria2Ca)) : undefined;
-    if (extra && options.hysteria2Ca) {
-      try { rememberHysteriaCertificate(directory, readHysteriaCertificateFile(options.hysteria2Ca)); }
-      catch (error) { if (error instanceof HysteriaConfigError) fail(error.code, error.exitCode); throw error; }
-    }
+    const extra = hysteriaUsers.length ? hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, 'pull', spec, hysteriaExportFingerprint(directory, options.hysteria2Ca, probe)) : undefined;
+    if (extra) rememberLiveHysteriaFingerprint(directory, probe);
     const outputFiles = extra ? [...wrote.outputFiles, ...extra.outputFiles] : wrote.outputFiles;
     return { ...result, status: wrote.changed || extra?.changed ? 'exported' : 'unchanged', changed: wrote.changed || Boolean(extra?.changed),
       outputFile: wrote.outputFile, outputFiles, outputDirectory: wrote.outputDirectory, client: selected.ref,
@@ -562,14 +557,23 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
 type ClientSpec = ReturnType<typeof clientConnectionSpec>;
 export function rememberHysteriaCertificate(directory: string, pem: string): string {
   const fingerprint = hysteriaCertificateFingerprint(pem);
-  privateWrite(join(directory, hysteriaCertificateFingerprintName), `${fingerprint}\n`, true);
+  rememberHysteriaFingerprintHex(directory, fingerprint);
   return fingerprint;
 }
-export function writeHysteriaBringBack(directory: string, nodeId: string, server: string, probe: Probe) {
+function rememberHysteriaFingerprintHex(directory: string, fingerprint: string): void {
+  if (!/^[0-9a-f]{64}$/.test(fingerprint)) fail('HYSTERIA2_CERT_UNAVAILABLE');
+  privateWrite(join(directory, hysteriaCertificateFingerprintName), `${fingerprint}\n`, true);
+}
+function rememberLiveHysteriaFingerprint(directory: string, probe: Probe): void {
+  const live = liveHysteriaFingerprint(probe);
+  if (live) rememberHysteriaFingerprintHex(directory, live);
+}
+export function writeHysteriaBringBack(directory: string, nodeId: string, server: string, probe: Probe, fingerprint?: string) {
   const users = hysteriaUserCandidates(probe.config);
   const reality = exportCandidates(probe.config);
   const realitySpec = reality.length === 1 ? connectionSpec(nodeId, server, probe, reality[0]!) : undefined;
-  return hysteriaArtifactFiles(directory, undefined, nodeId, server, probe, users, undefined, 'pull', realitySpec, readSavedHysteriaFingerprint(directory));
+  const pin = fingerprint ?? liveHysteriaFingerprint(probe) ?? readSavedHysteriaFingerprint(directory);
+  return hysteriaArtifactFiles(directory, undefined, nodeId, server, probe, users, undefined, 'pull', realitySpec, pin);
 }
 function selectHysteriaUser(users: HysteriaUserCandidate[], ref: string | undefined): HysteriaUserCandidate {
   if (!users.length) fail('HYSTERIA2_USER_NOT_FOUND');
@@ -589,10 +593,18 @@ function readSavedHysteriaFingerprint(directory: string): string | undefined {
   if (!/^[0-9a-f]{64}$/.test(text)) fail('HYSTERIA2_CERT_UNAVAILABLE');
   return text;
 }
-function hysteriaExportFingerprint(directory: string, caPath: string | undefined): string | undefined {
+function liveHysteriaFingerprint(probe: Probe): string | undefined {
+  const value = probe.hysteria2CertificateFingerprint;
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) fail('HYSTERIA2_CERT_UNAVAILABLE');
+  return value;
+}
+function hysteriaExportFingerprint(directory: string, caPath: string | undefined, probe: Probe): string | undefined {
   try {
-    if (!caPath) return readSavedHysteriaFingerprint(directory);
-    return hysteriaCertificateFingerprint(readHysteriaCertificateFile(caPath));
+    if (caPath) return hysteriaCertificateFingerprint(readHysteriaCertificateFile(caPath));
+    // The certificate Xray is serving wins over a previously saved pin. A saved file is only
+    // the leaf recorded at apply time, used when this probe did not return one.
+    return liveHysteriaFingerprint(probe) ?? readSavedHysteriaFingerprint(directory);
   } catch (error) {
     if (error instanceof HysteriaConfigError) fail(error.code, error.exitCode);
     throw error;
@@ -611,6 +623,8 @@ function hysteriaArtifactFiles(directory: string, out: string | undefined, nodeI
   changed: boolean; outputFiles: Array<{ format: string; path: string; status: string }>; outputDirectory: string; formats: string[]; userRef: string;
 } {
   const user = selectHysteriaUser(users, userRef);
+  const writesMihomo = mode === 'dual' || mode === 'pull';
+  if (writesMihomo && !fingerprint) fail('HYSTERIA2_CERT_UNAVAILABLE');
   const spec = hysteriaSpec(nodeId, server, probe, user, fingerprint);
   const targetDirectory = out ? resolve(out) : directory;
   if (out) {
