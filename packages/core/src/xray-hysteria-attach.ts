@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  AdoptionError, configDigest, privateWrite, withNodeLock, writeHysteriaBringBack,
+  AdoptionError, configDigest, privateWrite, rememberHysteriaCertificate, withNodeLock, writeHysteriaBringBack,
   type AdoptionResult, type AdoptionTransport, type Probe, type SshTarget
 } from './xray-adoption.ts';
 import {
   generateHysteriaAuth, hysteria2CertPath, hysteria2Inbound, hysteria2KeyPath, hysteria2Tag, hysteriaUdpCloudNote,
-  hysteriaUserCandidates, hysteriaUserNameCode, HysteriaConfigError, readHysteriaMaterial, realityInboundUnchanged,
+  hysteriaUserCandidates, hysteriaUserNameCode, HysteriaConfigError, readHysteriaCertificateFile, readHysteriaMaterial, realityInboundUnchanged,
   validateHysteriaListenPort, type HysteriaMaterial
 } from './xray-hysteria.ts';
 
@@ -24,6 +24,7 @@ export type HysteriaAttachCommand = {
   cert?: string;
   key?: string;
   user?: string;
+  ca?: string;
 };
 
 const journalSchema = 'routequay-hysteria2-attach-v1';
@@ -87,6 +88,7 @@ export async function runHysteriaAttach(options: HysteriaAttachCommand, root = '
     for (const realityPort of realityPorts) validateHysteriaListenPort(options.port, target.port, probe.listeners, realityPort, probe.sshListenPort);
     if (!realityPorts.length) validateHysteriaListenPort(options.port, target.port, probe.listeners, undefined, probe.sshListenPort);
     material = readHysteriaMaterial(options.cert, options.key, options.serverName);
+    if (options.ca) readHysteriaCertificateFile(options.ca);
   } catch (error) { adoptionError(error); }
   const journalPath = join(directory, 'hysteria2-operation.local.json');
   const journal = readJournal(journalPath, options.nodeId);
@@ -100,6 +102,7 @@ export async function runHysteriaAttach(options: HysteriaAttachCommand, root = '
     if (!same) throw new AdoptionError('HYSTERIA2_ALREADY_PRESENT', 3);
     const unchanged = planned(options, probe, user, material, 'unchanged');
     if (options.plan || !options.apply) return unchanged;
+    rememberHysteriaCertificate(directory, options.ca ? readHysteriaCertificateFile(options.ca) : material.certificatePem);
     const wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, probe);
     return { ...unchanged, outputFiles: wrote.outputFiles, outputDirectory: wrote.outputDirectory, formats: wrote.formats, hysteria2User: wrote.userRef };
   }
@@ -149,7 +152,10 @@ export async function runHysteriaAttach(options: HysteriaAttachCommand, root = '
     if (!existsSync(snapshot)) privateWrite(snapshot, data);
     privateWrite(statePath, data, true);
     let wrote;
-    try { wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, after); }
+    try {
+      rememberHysteriaCertificate(directory, options.ca ? readHysteriaCertificateFile(options.ca) : material.certificatePem);
+      wrote = writeHysteriaBringBack(directory, options.nodeId, target.host, after);
+    }
     catch (error) {
       return { ...view, status: 'hysteria2-added-local-handoff-failed', changed: true, code: 'HYSTERIA2_LOCAL_HANDOFF_FAILED',
         localHandoffCode: error instanceof AdoptionError ? error.code : 'LOCAL_OPERATION_FAILED' };

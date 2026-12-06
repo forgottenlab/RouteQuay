@@ -4,11 +4,11 @@ import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { connect } from 'node:net';
 import { supportsFirstInstallPlatform, type LinuxEnvironment } from './linux-compatibility.ts';
-import { AdoptionError, createOpenSshTransport, prepareSshConnect, privateDirectory, privateWrite, runAdoption, verifiedAdoptedTarget,
+import { AdoptionError, createOpenSshTransport, prepareSshConnect, privateDirectory, privateWrite, rememberHysteriaCertificate, runAdoption, verifiedAdoptedTarget,
   type AdoptionOptions, type AdoptionResult, type AdoptionTransport, type Probe, type SshClientFiles, type SshTarget } from './xray-adoption.ts';
 import { realityIdentityCode, setupListenPortCode } from './xray-inbound.ts';
 import {
-  generateHysteriaAuth, hysteria2CertPath, hysteria2Inbound, hysteria2KeyPath, hysteriaPlanFields,
+  generateHysteriaAuth, hysteria2CertPath, hysteria2Inbound, hysteria2KeyPath, hysteriaPlanFields, readHysteriaCertificateFile,
   hysteriaUserNameCode, HysteriaConfigError, readHysteriaMaterial, stackIncludesHysteria, stackIncludesReality,
   validateHysteriaListenPort, type HysteriaMaterial, type HysteriaPlanFields, type InstallStack
 } from './xray-hysteria.ts';
@@ -148,6 +148,7 @@ export function installPlan(options: SetupOptions, target: SshTarget, probe: Pro
       validateHysteriaListenPort(options.hysteria2Port, target.port, info.listeners,
         stackIncludesReality(stack) ? port : undefined, Number(info.sshEndpoint[1]));
       const material = readHysteriaMaterial(options.hysteria2Cert, options.hysteria2Key, options.hysteria2ServerName);
+      if (options.hysteria2Ca) readHysteriaCertificateFile(options.hysteria2Ca);
       hysteria2 = hysteriaPlanFields(options.hysteria2Port, options.hysteria2ServerName, user, material);
     } catch (error) {
       if (error instanceof HysteriaConfigError) refuse(error.code);
@@ -297,6 +298,8 @@ export async function runSetup(options: SetupOptions, root = '.', transport: Ins
     try {
       adopted = runAdoption({ ...options, command: 'setup', plan: false }, root, transport);
       if (!adopted.managed || adopted.service !== 'active' || adopted.diskMatchesRunning !== true) refuse('POST_INSTALL_READINESS_UNVERIFIED');
+      if (material) rememberHysteriaCertificate(resolve(root, 'local/private/cli-nodes', options.nodeId),
+        options.hysteria2Ca ? readHysteriaCertificateFile(options.hysteria2Ca) : material.certificatePem);
       exported = runAdoption({ command: 'pull', nodeId: options.nodeId, ssh: options.ssh }, root, transport);
     } catch (error) {
       return { ...status, status: 'installed-local-state-incomplete', code: 'INSTALL_LOCAL_HANDOFF_FAILED', changed: true,

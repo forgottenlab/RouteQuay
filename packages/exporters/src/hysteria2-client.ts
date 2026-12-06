@@ -14,6 +14,7 @@ export type Hysteria2ConnectionSpec = {
   alpn: "h3";
   protocol: "hysteria2";
   listen: "udp";
+  certificateFingerprint?: string;
 };
 
 export function hysteria2ConnectionSpec(input: {
@@ -23,7 +24,11 @@ export function hysteria2ConnectionSpec(input: {
   port: number;
   password: string;
   serverName: string;
+  certificateFingerprint?: string;
 }): Hysteria2ConnectionSpec {
+  if (input.certificateFingerprint !== undefined && !/^[0-9a-f]{64}$/.test(input.certificateFingerprint)) {
+    throw new Error("HYSTERIA2_CERT_UNAVAILABLE");
+  }
   return {
     nodeId: input.nodeId,
     userRef: input.userRef,
@@ -33,7 +38,8 @@ export function hysteria2ConnectionSpec(input: {
     serverName: input.serverName,
     alpn: "h3",
     protocol: "hysteria2",
-    listen: "udp"
+    listen: "udp",
+    ...(input.certificateFingerprint ? { certificateFingerprint: input.certificateFingerprint } : {})
   };
 }
 

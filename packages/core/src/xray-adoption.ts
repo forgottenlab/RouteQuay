@@ -3,10 +3,10 @@ import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clientConnectionSpec, defaultExportFileName, exportFormats, isExportFormat, isHysteriaExportFormat, validateClientExportFields, type ExportFormat } from '../../exporters/src/client-connection.ts';
+import { clientConnectionSpec, defaultExportFileName, exportFormats, isCliExportFormat, isExportFormat, isHysteriaExportFormat, validateClientExportFields, type ExportFormat } from '../../exporters/src/client-connection.ts';
 import { dualMihomoFileName, hysteria2ConnectionSpec, hysteria2QrFileName, hysteria2UriFileName, renderHysteria2QrPng, renderHysteria2Uri, type Hysteria2ConnectionSpec } from '../../exporters/src/hysteria2-client.ts';
 import { renderMihomoDualProfile, renderMihomoHysteriaProfile } from '../../exporters/src/mihomo-yaml.ts';
-import { buildHysteriaAttachScript, hysteriaUserCandidates, readHysteriaApplyResult, type HysteriaApplyResult, type HysteriaAttachPayload, type HysteriaUserCandidate } from './xray-hysteria.ts';
+import { buildHysteriaAttachScript, hysteriaCertificateFingerprint, hysteriaCertificateFingerprintName, hysteriaUserCandidates, HysteriaConfigError, readHysteriaApplyResult, readHysteriaCertificateFile, type HysteriaApplyResult, type HysteriaAttachPayload, type HysteriaUserCandidate } from './xray-hysteria.ts';
 import { renderClientExport } from '../../exporters/src/mihomo-yaml.ts';
 import { renderVlessQrPng } from '../../exporters/src/vless-qr.ts';
 import { applyGroupAction, emptyClientGroupFile, groupFileName, GroupStoreError, parseClientGroupFile, serializeClientGroupFile, type ClientGroupFile, type GroupMutation } from './client-groups.ts';
@@ -292,7 +292,7 @@ export function privateWrite(path: string, data: string, replace = false): void 
 type State = { schemaVersion: string; nodeId: string; target: SshTarget; hash: string; probe: Probe };
 export type AdoptionOptions = { command: 'setup' | 'status' | 'export' | 'endpoint' | 'pull' | 'add-client' | 'inbound'; nodeId: string; ssh?: string;
   expectedHost?: string; plan?: boolean; apply?: boolean; json?: boolean; out?: string; client?: string; group?: string; to?: string; dataDir?: string;
-  inbound?: string; name?: string; ownerLabel?: string; remark?: string; serverName?: string; realityTarget?: string; port?: number; hysteria2User?: string; };
+  inbound?: string; name?: string; ownerLabel?: string; remark?: string; serverName?: string; realityTarget?: string; port?: number; hysteria2User?: string; hysteria2Ca?: string; };
 export type ClientGroupCommand = { nodeId: string; action: GroupMutation['action'] | 'list'; name?: string; newName?: string; client?: string; };
 export type AdoptionResult = { schemaVersion: string; nodeId: string; operation: string; status: string;
   changed: boolean; checkedAt: string; [key: string]: unknown };
@@ -384,7 +384,7 @@ export function runAdoption(options: AdoptionOptions, root = '.', transport = op
 function runAdoptionLocked(options: AdoptionOptions, root: string, transport: AdoptionTransport): AdoptionResult {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(options.nodeId)) fail('NODE_ID_INVALID');
   if (options.command === 'export') {
-    if (options.to && !isExportFormat(options.to)) fail('EXPORT_FORMAT_UNSUPPORTED');
+    if (options.to && !isCliExportFormat(options.to)) fail('EXPORT_FORMAT_UNSUPPORTED');
   } else if (options.command !== 'pull' && options.to && options.to !== 'v2rayn') fail('EXPORT_FORMAT_UNSUPPORTED');
   const directory = resolve(root, 'local/private/cli-nodes', options.nodeId);
   const statePath = join(directory, 'state.local.json');
@@ -497,7 +497,11 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
     const realitySpec = realityCandidate && (mode === 'dual' || (mode === 'pull' && candidates.length === 1))
       ? connectionSpec(options.nodeId, target.host, probe, realityCandidate) : undefined;
     if (readFileSync(statePath, 'utf8') !== originalState) fail('LOCAL_STATE_CHANGED', 3);
-    const bundle = hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, mode, realitySpec);
+    const bundle = hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, mode, realitySpec, hysteriaExportFingerprint(directory, options.hysteria2Ca));
+    if (options.hysteria2Ca) {
+      try { rememberHysteriaCertificate(directory, readHysteriaCertificateFile(options.hysteria2Ca)); }
+      catch (error) { if (error instanceof HysteriaConfigError) fail(error.code, error.exitCode); throw error; }
+    }
     return { ...result, status: bundle.changed ? 'exported' : 'unchanged', changed: bundle.changed, outputFile: bundle.outputFiles[0]?.path,
       outputFiles: bundle.outputFiles, outputDirectory: bundle.outputDirectory, formats: bundle.formats, hysteria2User: bundle.userRef,
       ...(realityCandidate && mode === 'dual' ? { client: realityCandidate.ref } : {}) };
@@ -538,7 +542,11 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
   if (options.command === 'pull') {
     if (hysteriaUsers.length) selectHysteriaUser(hysteriaUsers, options.hysteria2User);
     const wrote = writeBringBackFiles(directory, options.out, selected.ref, spec);
-    const extra = hysteriaUsers.length ? hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, 'pull', spec) : undefined;
+    const extra = hysteriaUsers.length ? hysteriaArtifactFiles(directory, options.out, options.nodeId, target.host, probe, hysteriaUsers, options.hysteria2User, 'pull', spec, hysteriaExportFingerprint(directory, options.hysteria2Ca)) : undefined;
+    if (extra && options.hysteria2Ca) {
+      try { rememberHysteriaCertificate(directory, readHysteriaCertificateFile(options.hysteria2Ca)); }
+      catch (error) { if (error instanceof HysteriaConfigError) fail(error.code, error.exitCode); throw error; }
+    }
     const outputFiles = extra ? [...wrote.outputFiles, ...extra.outputFiles] : wrote.outputFiles;
     return { ...result, status: wrote.changed || extra?.changed ? 'exported' : 'unchanged', changed: wrote.changed || Boolean(extra?.changed),
       outputFile: wrote.outputFile, outputFiles, outputDirectory: wrote.outputDirectory, client: selected.ref,
@@ -552,11 +560,16 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
     format: exportFormatLabel(exportFormat), fingerprint: 'chrome' };
 }
 type ClientSpec = ReturnType<typeof clientConnectionSpec>;
+export function rememberHysteriaCertificate(directory: string, pem: string): string {
+  const fingerprint = hysteriaCertificateFingerprint(pem);
+  privateWrite(join(directory, hysteriaCertificateFingerprintName), `${fingerprint}\n`, true);
+  return fingerprint;
+}
 export function writeHysteriaBringBack(directory: string, nodeId: string, server: string, probe: Probe) {
   const users = hysteriaUserCandidates(probe.config);
   const reality = exportCandidates(probe.config);
   const realitySpec = reality.length === 1 ? connectionSpec(nodeId, server, probe, reality[0]!) : undefined;
-  return hysteriaArtifactFiles(directory, undefined, nodeId, server, probe, users, undefined, 'pull', realitySpec);
+  return hysteriaArtifactFiles(directory, undefined, nodeId, server, probe, users, undefined, 'pull', realitySpec, readSavedHysteriaFingerprint(directory));
 }
 function selectHysteriaUser(users: HysteriaUserCandidate[], ref: string | undefined): HysteriaUserCandidate {
   if (!users.length) fail('HYSTERIA2_USER_NOT_FOUND');
@@ -568,19 +581,37 @@ function selectHysteriaUser(users: HysteriaUserCandidate[], ref: string | undefi
   if (users.length === 1) return users[0]!;
   fail('HYSTERIA2_USER_SELECTION_REQUIRED');
 }
-function hysteriaSpec(nodeId: string, server: string, probe: Probe, user: HysteriaUserCandidate): Hysteria2ConnectionSpec {
+function readSavedHysteriaFingerprint(directory: string): string | undefined {
+  const path = join(directory, hysteriaCertificateFingerprintName);
+  if (!existsSync(path)) return undefined;
+  assertNoLinks(path);
+  const text = readFileSync(path, 'utf8').trim();
+  if (!/^[0-9a-f]{64}$/.test(text)) fail('HYSTERIA2_CERT_UNAVAILABLE');
+  return text;
+}
+function hysteriaExportFingerprint(directory: string, caPath: string | undefined): string | undefined {
+  try {
+    if (!caPath) return readSavedHysteriaFingerprint(directory);
+    return hysteriaCertificateFingerprint(readHysteriaCertificateFile(caPath));
+  } catch (error) {
+    if (error instanceof HysteriaConfigError) fail(error.code, error.exitCode);
+    throw error;
+  }
+}
+function hysteriaSpec(nodeId: string, server: string, probe: Probe, user: HysteriaUserCandidate, fingerprint?: string): Hysteria2ConnectionSpec {
   if (!probe.listeners.some(address => String(address).endsWith(`:${user.port}`))) fail('INBOUND_NOT_LISTENING');
   if (!user.serverName) fail('HYSTERIA2_SERVER_NAME_INVALID', 3);
   return hysteria2ConnectionSpec({
-    nodeId, userRef: user.ref, server, port: user.port, password: user.auth, serverName: user.serverName
+    nodeId, userRef: user.ref, server, port: user.port, password: user.auth, serverName: user.serverName,
+    ...(fingerprint ? { certificateFingerprint: fingerprint } : {})
   });
 }
 function hysteriaArtifactFiles(directory: string, out: string | undefined, nodeId: string, server: string, probe: Probe,
-  users: HysteriaUserCandidate[], userRef: string | undefined, mode: 'pull' | 'uri' | 'qr' | 'dual', reality?: ClientSpec): {
+  users: HysteriaUserCandidate[], userRef: string | undefined, mode: 'pull' | 'uri' | 'qr' | 'dual', reality?: ClientSpec, fingerprint?: string): {
   changed: boolean; outputFiles: Array<{ format: string; path: string; status: string }>; outputDirectory: string; formats: string[]; userRef: string;
 } {
   const user = selectHysteriaUser(users, userRef);
-  const spec = hysteriaSpec(nodeId, server, probe, user);
+  const spec = hysteriaSpec(nodeId, server, probe, user, fingerprint);
   const targetDirectory = out ? resolve(out) : directory;
   if (out) {
     assertNoLinks(targetDirectory);
@@ -599,7 +630,10 @@ function hysteriaArtifactFiles(directory: string, out: string | undefined, nodeI
     planned.push({ format: 'mihomo-profile', output: resolve(join(targetDirectory, `${user.ref}.udp-hysteria2.mihomo-profile.yaml`)), body: renderMihomoHysteriaProfile(spec) });
   }
   for (const file of planned) assertNoLinks(file.output);
-  const outputFiles = planned.map(file => ({ format: file.format, path: file.output, status: commitBringBackFile(file.output, file.body) }));
+  const outputFiles = planned.map(file => ({
+    format: file.format, path: file.output,
+    status: mode === 'pull' ? commitBringBackFile(file.output, file.body) : commitExportFile(targetDirectory, file.output, file.body, Boolean(out))
+  }));
   return { changed: outputFiles.some(file => file.status === 'exported'), outputFiles, outputDirectory: targetDirectory,
     formats: outputFiles.map(file => file.format), userRef: user.ref };
 }

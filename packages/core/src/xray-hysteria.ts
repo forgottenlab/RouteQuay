@@ -110,19 +110,42 @@ function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-function certificateNames(certificate: X509Certificate): string[] {
+export function certificateNames(certificate: X509Certificate): string[] {
   const names: string[] = [];
   const alt = certificate.subjectAltName ?? '';
   for (const part of alt.split(',')) {
-    const match = /^\s*DNS:([^,\s]+)\s*$/i.exec(part);
-    if (match?.[1]) names.push(match[1]);
+    const dns = /^\s*DNS:(.+?)\s*$/i.exec(part);
+    if (dns?.[1] && !/\s/.test(dns[1])) names.push(dns[1]);
+    const ip = /^\s*IP Address:(.+?)\s*$/i.exec(part) ?? /^\s*IP:(.+?)\s*$/i.exec(part);
+    if (ip?.[1] && !/\s/.test(ip[1])) names.push(ip[1]);
   }
-  const subject = certificate.subject ?? '';
-  for (const match of subject.matchAll(/(?:^|[,/])\s*CN=([^,/]+)/g)) {
-    const value = match[1]?.trim();
-    if (value) names.push(value);
+  // Node prints one attribute per line (`CN=name\nO=Org`). A comma-separated
+  // subject is accepted too. The value stops at the next attribute.
+  for (const line of (certificate.subject ?? '').split(/\r?\n/)) {
+    for (const part of line.split(',')) {
+      const match = /^\s*CN\s*=\s*(.*?)\s*$/.exec(part);
+      if (match?.[1]) names.push(match[1]);
+    }
   }
   return names;
+}
+
+export const hysteriaCertificateFingerprintName = 'hysteria2-certificate.sha256';
+
+export function readHysteriaCertificateFile(path: string): string {
+  const pem = readMaterialFile(path);
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem) || !pem.includes('-----BEGIN CERTIFICATE-----')) fail('HYSTERIA2_CERT_UNAVAILABLE');
+  return pem;
+}
+
+export function hysteriaCertificateFingerprint(pem: string): string {
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem) || !pem.includes('-----BEGIN CERTIFICATE-----')) {
+    fail('HYSTERIA2_CERT_UNAVAILABLE');
+  }
+  let certificate: X509Certificate;
+  try { certificate = new X509Certificate(pem); }
+  catch { fail('HYSTERIA2_CERT_UNAVAILABLE'); }
+  return createHash('sha256').update(certificate.raw).digest('hex');
 }
 
 export function readHysteriaMaterial(certPath: string, keyPath: string, serverName: string): HysteriaMaterial {

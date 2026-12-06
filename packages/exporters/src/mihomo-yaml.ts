@@ -83,6 +83,7 @@ function hysteriaProxyLines(spec: Hysteria2ConnectionSpec): string[] {
     `    password: ${quoteYaml(spec.password)}`,
     `    sni: ${quoteYaml(spec.serverName)}`,
     `    skip-cert-verify: false`,
+    ...(spec.certificateFingerprint ? [`    fingerprint: ${quoteYaml(spec.certificateFingerprint)}`] : []),
     `    alpn:`,
     `      - "h3"`
   ];

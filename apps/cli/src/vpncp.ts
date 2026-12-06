@@ -24,7 +24,7 @@ export const help = `routequay — 通过 OpenSSH 接管现有 Xray
   routequay harden <node> [--ssh <Host>] [--cidr <网段>] [--plan | --apply] [--json]
   routequay status <node> [--ssh <Host>] [--json]
   routequay endpoint <node> --host <new-host> [--json]
-  routequay export <node> --to v2rayn|vless-qr|mihomo-provider|mihomo-profile|sing-box|hysteria2|hysteria2-qr|mihomo-dual [--client <ref> | --hysteria2-user hysteria2-N-user-N | --group <name>] [--out <path>] [--json]
+  routequay export <node> --to v2rayn|vless-qr|mihomo-provider|mihomo-profile|sing-box|hysteria2|hysteria2-qr|mihomo-dual [--client <ref> | --hysteria2-user hysteria2-N-user-N | --group <name>] [--hysteria2-ca <证书>] [--out <path>] [--json]
   routequay pull <node> [--ssh <Host>] [--client <ref> | --group <name>] [--out <目录>] [--json]
   routequay add-client <node> [--ssh <Host>] [--inbound inbound-N] [--name <email>] [--owner <标签>] [--remark <备注>] [--plan | --apply] [--json]
   routequay inbound <node> [--ssh <Host>] [--inbound inbound-N] [--port <n>] [--server-name <SNI>] [--reality-target <host:port>] [--plan | --apply] [--json]
@@ -57,6 +57,8 @@ REALITY 默认 www.cloudflare.com:443，执行前验证 TLS1.3 与证书，失�
 Hysteria2 需要操作员提供的证书文件和域名。不申请 ACME，也不根据网络探测自动选择协议。证书路径和私钥不进入计划文本。终端只打印路径。
 已接管节点上追加 Hysteria2 使用 routequay hysteria2，不要用 setup。--plan 只读。非交互或 --json 必须带 --apply。这条命令不改已有 REALITY 入站，不调用 harden，也不创建、覆盖或删除云安全组。先在云安全组追加 UDP 端口，不要删除已有 TCP 放行。主机防火墙仍只通过 harden --plan；harden --apply 需要另一次确认，并且只追加。
 --to hysteria2 写本地 URI 文件。--to hysteria2-qr 写离线二维码 PNG。--to mihomo-dual 写一份同时包含 TCP/REALITY 与 UDP/Hysteria2 的 Mihomo profile，组类型是 select。引用是 hysteria2-N-user-N，用 --hysteria2-user 选择。分组仍然只用 inbound-N-client-N。
+这三种导出与其它 --to 一样：内容相同则保留，内容不同则返回 OUTPUT_EXISTS，不覆盖。pull 会覆盖同名现行文件。已有文件不会再被报成 EXPORT_FORMAT_UNSUPPORTED。
+Mihomo 当前的 Hysteria2 出站用 fingerprint 做证书固定，ca 和 ca-str 已从该出站去掉。skip-cert-verify 保持 false。安装或 hysteria2 --apply 会把当时的服务器证书指纹写进 profile。之后的 export 或 pull 可以加 --hysteria2-ca，改用另一张证书（例如私有 CA）的 SHA-256。终端仍然只打印路径。
 endpoint 仅显式更新已接管节点的连接地址；使用原地址的可信 SSH 主机密钥，要求配置及运行状态一致。
 endpoint 不改已有本地文件，也不改 SSH 配置和历史安装日志。
 需要新地址的现行文件时再执行 pull。pull 会覆盖节点目录里的同名现行文件。
@@ -189,6 +191,12 @@ export function parseArguments(args: string[]): SetupOptions {
       if (!value || !hysteriaUserRefPattern.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
       options.hysteria2User = value;
     }
+    else if (flag === '--hysteria2-ca') {
+      if (command !== 'setup' && command !== 'export' && command !== 'pull') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      const value = flags[++i];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      options.hysteria2Ca = value;
+    }
     else if (['--ssh', '--out', '--client', '--to', '--group'].includes(flag)) {
       const value = flags[++i];
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
@@ -254,7 +262,7 @@ export function parseHysteriaArguments(args: string[]): HysteriaAttachCommand {
     if (flag === '--json') options.json = true;
     else if (flag === '--plan') options.plan = true;
     else if (flag === '--apply') options.apply = true;
-    else if (['--data-dir', '--ssh', '--port', '--server-name', '--cert', '--key', '--user'].includes(flag)) {
+    else if (['--data-dir', '--ssh', '--port', '--server-name', '--cert', '--key', '--user', '--ca'].includes(flag)) {
       const value = flags[++i];
       if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
       if (flag === '--port') {
@@ -270,6 +278,7 @@ export function parseHysteriaArguments(args: string[]): HysteriaAttachCommand {
         if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value)) throw new AdoptionError('OPTION_VALUE_INVALID');
         options.user = value;
       }
+      if (flag === '--ca') options.ca = value;
     } else throw new AdoptionError('UNKNOWN_OPTION');
   }
   if (options.plan && options.apply) throw new AdoptionError('CONFLICTING_OPTIONS');
