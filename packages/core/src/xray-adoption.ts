@@ -224,11 +224,17 @@ function exportBodiesEqual(existing: Buffer, body: ExportBody): boolean {
 }
 function commitExportFile(directory: string, output: string, body: ExportBody, customOut: boolean): 'unchanged' | 'exported' {
   assertNoLinks(output);
-  if (existsSync(output) && !lstatSync(output).isSymbolicLink() && exportBodiesEqual(readFileSync(output), body)) {
-    protectPrivatePath(output, false);
-    return 'unchanged';
+  // A directory is not a file. Reading it throws a raw filesystem error, which the CLI
+  // would wrap as LOCAL_OR_REMOTE_OPERATION_FAILED. Refuse it as an unsafe path instead.
+  if (existsSync(output)) {
+    const current = lstatSync(output);
+    if (current.isSymbolicLink() || !current.isFile()) fail('PRIVATE_PATH_UNSAFE');
+    if (exportBodiesEqual(readFileSync(output), body)) {
+      protectPrivatePath(output, false);
+      return 'unchanged';
+    }
+    fail('OUTPUT_EXISTS');
   }
-  if (existsSync(output)) fail('OUTPUT_EXISTS');
   if (!customOut) privateDirectory(directory);
   exclusiveExport(output, body);
   return 'exported';
@@ -549,10 +555,27 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
       ...(extra?.userRef ? { hysteria2User: extra.userRef } : {}) };
   }
   const body = renderExportBody(exportFormat, spec);
-  const output = resolve(options.out ?? join(directory, defaultExportFileName(selected.ref, exportFormat)));
-  const wrote = commitExportFile(directory, output, body, Boolean(options.out));
-  return { ...result, status: wrote, changed: wrote === 'exported', outputFile: output, client: selected.ref,
+  const destination = resolveSingleExportOutput(directory, options.out, defaultExportFileName(selected.ref, exportFormat));
+  const wrote = commitExportFile(directory, destination.output, body, destination.customOut);
+  return { ...result, status: wrote, changed: wrote === 'exported', outputFile: destination.output, client: selected.ref,
     format: exportFormatLabel(exportFormat), fingerprint: 'chrome' };
+}
+// Single-format --out stays a file path, except when that path is already a directory.
+// pull, --group, and Hysteria2 already write the canonical name inside an existing directory.
+// Do not create a missing directory: a path that does not exist is still one file.
+function resolveSingleExportOutput(directory: string, out: string | undefined, fileName: string): { output: string; customOut: boolean } {
+  if (!out) return { output: resolve(join(directory, fileName)), customOut: false };
+  const requested = resolve(out);
+  assertNoLinks(requested);
+  if (!existsSync(requested)) return { output: requested, customOut: true };
+  const current = lstatSync(requested);
+  if (current.isSymbolicLink()) fail('PRIVATE_PATH_UNSAFE');
+  if (!current.isDirectory()) {
+    if (!current.isFile()) fail('PRIVATE_PATH_UNSAFE');
+    return { output: requested, customOut: true };
+  }
+  privateDirectory(requested);
+  return { output: resolve(join(requested, fileName)), customOut: true };
 }
 type ClientSpec = ReturnType<typeof clientConnectionSpec>;
 export function rememberHysteriaCertificate(directory: string, pem: string): string {
