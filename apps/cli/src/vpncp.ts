@@ -68,7 +68,7 @@ pull 一次写回五种现行文件：VLESS URI、VLESS 二维码 PNG、Mihomo p
 成功的空机安装，以及接管已有实例且本地状态发生变化时，会自动做同样的带回。状态未变化时不改这些文件。
 pull 的同名现行文件：内容相同则保留并重新收紧权限；内容不同则覆盖。符号链接直接拒绝。
 单次 export 在内容不同时仍拒绝并返回 OUTPUT_EXISTS。export 本身不会覆盖已有文件。
-单次 export 的 --out 如果已经是目录，就在该目录里写入这种格式的默认文件名，并把目录收紧为仅当前用户可访问。命令不会为了这条路径新建目录。路径还不存在时，--out 仍是文件路径，它的父目录必须已经存在。
+单次 export（含 hysteria2、hysteria2-qr、mihomo-dual）的 --out 如果已经是目录，就在该目录里写入这种格式的默认文件名，并把目录收紧为仅当前用户可访问。命令不会为了这条路径新建目录。路径还不存在时，--out 仍是文件路径，它的父目录必须已经存在。pull 与 --group 的 --out 仍必须是已存在的目录。
 多客户端时 pull 与 export 都要用 status 返回的 ref 选择，或用 --group 选择一个本机分组。自动带回也不会猜测客户端；此时请再执行 pull --client <ref>。
 add-client 在已经接管的节点上追加一个人或一台设备。同一个入站继续共用端口和 REALITY 参数；新的 UUID 只作为 clients[] 的新条目。已有客户端的 UUID 保持不变，不会顺带轮换私钥、shortId、SNI、端口或 minClientVer。
 只有一个受支持的入站时可以省略 --inbound。有多个入站时必须写 status 同一套编号里的 inbound-N。--name 是写入服务器的 email，省略时使用 client-N。--owner 和 --remark 只写在本地元数据里，不上传，也不出现在终端输出。
