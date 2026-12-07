@@ -561,7 +561,8 @@ function runAdoptionLocked(options: AdoptionOptions, root: string, transport: Ad
     format: exportFormatLabel(exportFormat), fingerprint: 'chrome' };
 }
 // Single-format --out stays a file path, except when that path is already a directory.
-// pull, --group, and Hysteria2 already write the canonical name inside an existing directory.
+// That includes REALITY formats and single-file Hysteria2 exports (uri / qr / dual).
+// pull and --group still require an existing directory because they write multiple files.
 // Do not create a missing directory: a path that does not exist is still one file.
 function resolveSingleExportOutput(directory: string, out: string | undefined, fileName: string): { output: string; customOut: boolean } {
   if (!out) return { output: resolve(join(directory, fileName)), customOut: false };
@@ -648,30 +649,60 @@ function hysteriaArtifactFiles(directory: string, out: string | undefined, nodeI
   const user = selectHysteriaUser(users, userRef);
   if (!fingerprint) fail('HYSTERIA2_CERT_UNAVAILABLE');
   const spec = hysteriaSpec(nodeId, server, probe, user, fingerprint);
-  const targetDirectory = out ? resolve(out) : directory;
-  if (out) {
-    assertNoLinks(targetDirectory);
-    if (!existsSync(targetDirectory)) fail('OUTPUT_DIRECTORY_MISSING');
-    const current = lstatSync(targetDirectory);
-    if (current.isSymbolicLink() || !current.isDirectory()) fail('PRIVATE_PATH_UNSAFE');
+  const plannedBodies: Array<{ format: string; fileName: string; body: string | Buffer }> = [];
+  if (mode === 'uri' || mode === 'pull') {
+    plannedBodies.push({ format: 'hysteria2-uri', fileName: hysteria2UriFileName(user.ref), body: `${renderHysteria2Uri(spec)}\n` });
   }
-  privateDirectory(targetDirectory);
-  const planned: Array<{ format: string; output: string; body: string | Buffer }> = [];
-  if (mode === 'uri' || mode === 'pull') planned.push({ format: 'hysteria2-uri', output: resolve(join(targetDirectory, hysteria2UriFileName(user.ref))), body: `${renderHysteria2Uri(spec)}\n` });
-  if (mode === 'qr' || mode === 'pull') planned.push({ format: 'hysteria2-qr-png', output: resolve(join(targetDirectory, hysteria2QrFileName(user.ref))), body: renderHysteria2QrPng(spec) });
+  if (mode === 'qr' || mode === 'pull') {
+    plannedBodies.push({ format: 'hysteria2-qr-png', fileName: hysteria2QrFileName(user.ref), body: renderHysteria2QrPng(spec) });
+  }
   if (mode === 'dual' || (mode === 'pull' && reality)) {
     if (!reality) fail('NO_SUPPORTED_CLIENT');
-    planned.push({ format: 'mihomo-dual', output: resolve(join(targetDirectory, dualMihomoFileName())), body: renderMihomoDualProfile(reality, spec) });
+    plannedBodies.push({ format: 'mihomo-dual', fileName: dualMihomoFileName(), body: renderMihomoDualProfile(reality, spec) });
   } else if (mode === 'pull') {
-    planned.push({ format: 'mihomo-profile', output: resolve(join(targetDirectory, `${user.ref}.udp-hysteria2.mihomo-profile.yaml`)), body: renderMihomoHysteriaProfile(spec) });
+    plannedBodies.push({
+      format: 'mihomo-profile',
+      fileName: `${user.ref}.udp-hysteria2.mihomo-profile.yaml`,
+      body: renderMihomoHysteriaProfile(spec)
+    });
   }
-  for (const file of planned) assertNoLinks(file.output);
-  const outputFiles = planned.map(file => ({
-    format: file.format, path: file.output,
-    status: mode === 'pull' ? commitBringBackFile(file.output, file.body) : commitExportFile(targetDirectory, file.output, file.body, Boolean(out))
-  }));
-  return { changed: outputFiles.some(file => file.status === 'exported'), outputFiles, outputDirectory: targetDirectory,
-    formats: outputFiles.map(file => file.format), userRef: user.ref };
+  // pull writes several files, so --out must already be a directory (same as REALITY --group).
+  // Single-format uri / qr / dual exports follow resolveSingleExportOutput like REALITY.
+  if (mode === 'pull') {
+    const targetDirectory = out ? resolve(out) : directory;
+    if (out) {
+      assertNoLinks(targetDirectory);
+      if (!existsSync(targetDirectory)) fail('OUTPUT_DIRECTORY_MISSING');
+      const current = lstatSync(targetDirectory);
+      if (current.isSymbolicLink() || !current.isDirectory()) fail('PRIVATE_PATH_UNSAFE');
+    }
+    privateDirectory(targetDirectory);
+    const planned = plannedBodies.map(file => ({
+      format: file.format,
+      output: resolve(join(targetDirectory, file.fileName)),
+      body: file.body
+    }));
+    for (const file of planned) assertNoLinks(file.output);
+    const outputFiles = planned.map(file => ({
+      format: file.format, path: file.output, status: commitBringBackFile(file.output, file.body)
+    }));
+    return {
+      changed: outputFiles.some(file => file.status === 'exported'), outputFiles, outputDirectory: targetDirectory,
+      formats: outputFiles.map(file => file.format), userRef: user.ref
+    };
+  }
+  const only = plannedBodies[0];
+  if (!only || plannedBodies.length !== 1) fail('LOCAL_OR_REMOTE_OPERATION_FAILED', 4);
+  const destination = resolveSingleExportOutput(directory, out, only.fileName);
+  assertNoLinks(destination.output);
+  const status = commitExportFile(directory, destination.output, only.body, destination.customOut);
+  return {
+    changed: status === 'exported',
+    outputFiles: [{ format: only.format, path: destination.output, status }],
+    outputDirectory: resolve(dirname(destination.output)),
+    formats: [only.format],
+    userRef: user.ref
+  };
 }
 function writeBringBackFiles(directory: string, out: string | undefined, ref: string, spec: ClientSpec): {
   changed: boolean; outputFile?: string; outputFiles: Array<{ format: string; path: string; status: string }>;

@@ -318,6 +318,56 @@ test('export pins the server leaf without --hysteria2-ca and does not overwrite 
   assert.equal(pinOf(uriPath), override);
 });
 
+
+test('Hysteria2 single-format export --out matches REALITY file-or-directory semantics', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rq-hy2-out-'));
+  const material = certificate(dir, 'hy2.example.test');
+  const leaf = hysteriaCertificateFingerprint(readFileSync(material.cert, 'utf8'));
+  const hysteria = hysteria2Inbound({ port: 2443, serverName: 'hy2.example.test', user: 'user-1', auth: 'fixture-auth-value-0001' });
+  const config = { inbounds: [realityInbound(), hysteria], outbounds: [{ protocol: 'freedom', tag: 'direct' }] };
+  const node = join(dir, 'local/private/cli-nodes/adopted');
+  mkdirSync(node, { recursive: true });
+  const savedTarget = { alias: 'adopted', host: '192.0.2.20', user: 'root', port: 22 };
+  const probe = (): Probe => ({
+    loadState: 'loaded', service: 'active', user: 'vcp', group: 'vcp', version: 'Xray 26.11.9',
+    configPath: '/usr/local/etc/xray/config.json', permissions: { uid: 0, gid: 0, mode: '0o640' },
+    config: structuredClone(config), listeners: ['0.0.0.0:8443', '0.0.0.0:2443'], diskMatchesRunning: true,
+    layout: 'single-file', sshListenPort: 22, hysteria2CertificateFingerprint: leaf
+  });
+  writeFileSync(join(node, 'state.local.json'), JSON.stringify({
+    schemaVersion: 'vpncp-adoption-v1', nodeId: 'adopted', target: savedTarget, hash: configDigest(config), probe: probe()
+  }));
+  const transport: AdoptionTransport = {
+    resolve: alias => ({ alias, host: savedTarget.host, user: savedTarget.user, port: savedTarget.port }),
+    probe
+  };
+  const uriName = 'hysteria2-2-user-1.udp-hysteria2.txt';
+  const defaultUri = join(node, uriName);
+  assert.equal(runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2' }, dir, transport).status, 'exported');
+  const defaultBytes = readFileSync(defaultUri);
+  const handoff = join(dir, 'h2-out');
+  mkdirSync(handoff);
+  const dirExport = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2', out: handoff }, dir, transport);
+  assert.equal(dirExport.status, 'exported');
+  assert.equal(dirExport.outputFile, join(handoff, uriName));
+  assert.equal(Buffer.compare(readFileSync(join(handoff, uriName)), defaultBytes), 0);
+  assert.equal(Buffer.compare(readFileSync(defaultUri), defaultBytes), 0);
+  assert.equal(runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2', out: handoff }, dir, transport).status, 'unchanged');
+  const fileOut = join(dir, 'custom-h2.uri.txt');
+  const fileExport = runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2', out: fileOut }, dir, transport);
+  assert.equal(fileExport.status, 'exported');
+  assert.equal(fileExport.outputFile, fileOut);
+  assert.equal(Buffer.compare(readFileSync(fileOut), defaultBytes), 0);
+  assert.equal(existsSync(fileOut), true);
+  const missingParent = join(dir, 'no-such-dir', 'file.txt');
+  assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2', out: missingParent }, dir, transport)), 'PRIVATE_STORAGE_UNAVAILABLE');
+  assert.equal(existsSync(join(dir, 'no-such-dir')), false);
+  writeFileSync(join(handoff, uriName), 'different-bytes\n');
+  assert.equal(await codeOf(() => runAdoption({ command: 'export', nodeId: 'adopted', to: 'hysteria2', out: handoff }, dir, transport)), 'OUTPUT_EXISTS');
+  assert.equal(readFileSync(join(handoff, uriName), 'utf8'), 'different-bytes\n');
+  // pull --out still requires an existing directory
+  assert.equal(await codeOf(() => runAdoption({ command: 'pull', nodeId: 'adopted', out: join(dir, 'missing-pull-dir') }, dir, transport)), 'OUTPUT_DIRECTORY_MISSING');
+});
 test('remote append refuses a REALITY mutation and accepts an append', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rq-hy2-py-'));
   const material = certificate(dir, 'hy2.example.test');
