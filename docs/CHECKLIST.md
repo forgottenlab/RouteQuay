@@ -10,6 +10,8 @@ Do not paste node links, UUIDs, or egress addresses into a chat or an issue.
 
 Ordinary `ping` is not a verdict. ICMP usually does not traverse a SOCKS or HTTP proxy, and TUN clients often drop or bypass it.
 
+**Caution — existing TUN / system proxy.** Many operators bring up a new VPS while they are still using another proxy (build the new node on top of the current path, then retire the old one). Before an **isolated** usability self-check on that new node, temporarily turn off TUN on the operator machine when it owns the default route, and turn off the OS system proxy if it is enabled. Run the check, then turn them back on. A timeout (for example curl exit 28 after `200 Connection established`) in that situation does **not** by itself mean the new node or `routequay harden` failed: the host may still answer SSH, listen on the expected port, and reach `generate_204` itself. Confirm the operator path is clean first. Final HTTP **204** through the isolated client (HTTP and SOCKS) is the usability evidence — not `status` alone, and not a GUI list entry. This temporary off step is only for the self-check; it is not a day-to-day requirement for using RouteQuay.
+
 Use either of these:
 
 1. Select the RouteQuay node in the client and run that client's own latency or real-connection test. FlClash / Mihomo and v2rayN include such a test. When the client is already the active path, browse through that node.

@@ -215,7 +215,7 @@ npm run test:safety
 
 `npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测、2026-11-28 的 Debian `add-client`、2026-11-30 的主机加固与出口自检，2026-12-04 的 Debian 与 Ubuntu `inbound` SSH 计划、应用和恢复，2026-12-05 在已接管的 Debian 13 与 Ubuntu 24.04 测试节点上的监听端口应用，以及 2026-12-06 的 Hysteria2 记录和同日对已有目录的 REALITY `export --out` 复测。本地 mock 测试通过不等于新环境一定部署成功。
 
-测试依据与限制见 [测试说明](docs/TESTING.zh-CN.md)。使用之后的核对见 [使用后自检](docs/CHECKLIST.zh-CN.md)。
+测试依据与限制见 [测试说明](docs/TESTING.zh-CN.md)。使用之后的核对见 [使用后自检](docs/CHECKLIST.zh-CN.md)。若在现有代理仍开启时搭新节点，隔离自检前请临时关闭占用默认路由的 TUN 与系统代理；此时超时不能单凭这一点断定新节点或 `harden` 失败。
 
 ## 🔐 安全提醒与限制
 

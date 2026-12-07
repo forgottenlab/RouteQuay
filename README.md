@@ -215,7 +215,7 @@ npm run test:safety
 
 Run `npm run check` for allowlist and privacy-pattern checks plus all selected core, exporter, SSH, CLI and smoke tests. This is a scoped suite, not the old full application suite. Real-machine acceptance for Ubuntu 24.04 and Debian 13 was separately performed and recorded. The testing notes include the 2026-11-21 client check, the 2026-11-23 client acceptance retest, the 2026-11-28 Debian `add-client` run, the 2026-11-30 host-hardening and outbound self-check, the 2026-12-04 Debian and Ubuntu `inbound` SSH plan, apply, and restore, the 2026-12-05 listen-port apply on the adopted Debian 13 and Ubuntu 24.04 test nodes, the 2026-12-06 Hysteria2 record, and the same-day REALITY `export --out` retest on an existing directory. Passing mocked tests does not itself prove a new deployment.
 
-See [Testing notes](docs/TESTING.zh-CN.md) for the evidence boundary. The post-use procedure is the [self-check](docs/CHECKLIST.md).
+See [Testing notes](docs/TESTING.zh-CN.md) for the evidence boundary. The post-use procedure is the [self-check](docs/CHECKLIST.md). If you bring up a new node while another proxy is still active, temporarily turn off TUN (when it owns the default route) and the OS system proxy before an isolated self-check; a timeout there does not by itself mean the new node or `harden` failed.
 
 ## 🔐 Safety and limitations
 

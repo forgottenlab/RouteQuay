@@ -117,7 +117,7 @@ An interrupted SSH session can leave an install receipt `unknown`. `setup` then 
 
 ## Post-use self-check
 
-Ordinary `ping` is not a verdict for the egress. Select the node in the client and use that client's own latency or real-connection test, or send a HEAD request to `https://www.gstatic.com/generate_204` through the local SOCKS or HTTP/mixed port the client is already listening on. Windows curl uses schannel; add `--ssl-no-revoke`, or a working tunnel can still report `CRYPT_E_REVOCATION_OFFLINE` (0x80092013). The full procedure, `allowCidrs` placement, and the `harden` `partial` result are in the [self-check](CHECKLIST.md).
+Ordinary `ping` is not a verdict for the egress. Select the node in the client and use that client's own latency or real-connection test, or send a HEAD request to `https://www.gstatic.com/generate_204` through the local SOCKS or HTTP/mixed port the client is already listening on. Windows curl uses schannel; add `--ssl-no-revoke`, or a working tunnel can still report `CRYPT_E_REVOCATION_OFFLINE` (0x80092013). If you are bringing up a new node while another proxy is still active, temporarily turn off TUN (when it owns the default route) and the OS system proxy before an isolated self-check, then turn them back on; a timeout there does not by itself mean the new node or `harden` failed. The full procedure, that TUN / system-proxy caution, `allowCidrs` placement, and the `harden` `partial` result are in the [self-check](CHECKLIST.md).
 
 ```bash
 curl -I --ssl-no-revoke --max-time 10 -x http://127.0.0.1:端口 https://www.gstatic.com/generate_204

@@ -117,7 +117,7 @@ SSH 中断可以让安装收据停留在 `unknown`，随后 `setup` 返回 `TRAN
 
 ## 使用后自检
 
-普通 `ping` 不能当作出口是否可用的结论。在客户端里选中该节点，使用客户端自己的延迟或真实连接测试；或者在客户端已经监听的本地 SOCKS 或 HTTP/mixed 端口上，向 `https://www.gstatic.com/generate_204` 发 HEAD 请求。Windows 自带 curl 使用 schannel，请加上 `--ssl-no-revoke`，否则可用的隧道仍可能报 `CRYPT_E_REVOCATION_OFFLINE`（0x80092013）。完整步骤、`allowCidrs` 写法和 `harden` 的 `partial` 结果见[使用后自检](CHECKLIST.zh-CN.md)。
+普通 `ping` 不能当作出口是否可用的结论。在客户端里选中该节点，使用客户端自己的延迟或真实连接测试；或者在客户端已经监听的本地 SOCKS 或 HTTP/mixed 端口上，向 `https://www.gstatic.com/generate_204` 发 HEAD 请求。Windows 自带 curl 使用 schannel，请加上 `--ssl-no-revoke`，否则可用的隧道仍可能报 `CRYPT_E_REVOCATION_OFFLINE`（0x80092013）。若你是在现有代理仍开启时搭新节点，隔离自检前请临时关闭占用默认路由的 TUN，以及已开启的系统代理，测完再打开；此时超时不能单凭这一点断定新节点或 `harden` 失败。完整步骤、TUN / 系统代理注意、`allowCidrs` 写法和 `harden` 的 `partial` 结果见[使用后自检](CHECKLIST.zh-CN.md)。
 
 ```bash
 curl -I --ssl-no-revoke --max-time 10 -x http://127.0.0.1:端口 https://www.gstatic.com/generate_204

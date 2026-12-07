@@ -239,6 +239,8 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 本节只记录操作员在一台新的空测试机上已经看到的结果。不写广域网地址、主机名、凭据、证书指纹或完整分享链接。可用性以隔离出口自检为准：临时隔离客户端，经 HTTP 和 SOCKS 向 `https://www.gstatic.com/generate_204` 得到最终 HTTP 204。图形界面的延迟测试只在成功时作为旁证。延迟为 -1 或显示「跳过测试」不是可用性证明。节点出现在列表里也不是连通证明。默认 `setup` 仍然只安装 VLESS/REALITY。双栈必须显式选择。
 
+**2026-12-07（Asia/Shanghai）操作机 TUN / 系统代理。** 在仍开着占用默认路由的 TUN、以及系统代理时，对已执行 `harden --apply` 的 Ubuntu 测试节点与作为对照的 Debian 节点做隔离自检，HTTP/SOCKS 均超时（curl exit 28，先出现 `200 Connection established`）。主机自身访问 `generate_204` 返回 204；主机防火墙仅为 input 默认丢弃，不是 OUTPUT/FORWARD；监听端口的 TCP 仍可达；SSH 正常。临时关闭 TUN 与系统代理后，两台节点隔离自检均得到最终 HTTP 204（HTTP 与 SOCKS）。系统代理已恢复；TUN 需在客户端界面自行重新打开。结论：该超时是操作机本机路径干扰，不能据此断定新节点或 `harden` 失败。搭建新 VPS 时常叠在现有代理之上，隔离自检前应先临时关闭 TUN / 系统代理，测完再打开。详见[使用后自检](CHECKLIST.zh-CN.md)。
+
 **隔离自检。** 空机安装之后，隔离 REALITY 自检经 HTTP 和 SOCKS 都返回最终 HTTP 204。在同一个 Xray 进程上追加 Hysteria2 之后，隔离 Hysteria2/QUIC 自检使用本机私有 CA，并且 `allowInsecure=false`，经 HTTP 和 SOCKS 也返回最终 HTTP 204。
 
 **失败。**
