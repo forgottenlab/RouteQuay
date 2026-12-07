@@ -52,13 +52,13 @@ Path A 是 `routequay` 命令。安装、状态、导出、`pull`、`add-client`
 
 Path B 是仓库里的可选技能，文件是 `.agents/skills/routequay/SKILL.md`。CLI 不读取它。操作员在本机使用会加载 `.agents/skills/` 的助手打开本仓库，或把该目录复制到本机的用户技能目录时，助手才会看到它。未加载时，Path A 照常使用。助手只能运行已经存在的 `routequay` 命令，并且只汇报路径、节点 id、`inbound-N-client-N`、分组名和状态或错误码。不要把这个技能安装、复制或运行到 Xray 主机上。
 
-主机防火墙是显式的 `routequay harden` 命令。技能只运行这条命令，不另造路径，也不创建、修改或删除云安全组。v0.1.0 的精简运行包不包含这个技能。不要把这个技能安装到 Xray 主机上。
+主机防火墙是显式的 `routequay harden` 命令。技能只运行这条命令，不另造路径，也不创建、修改或删除云安全组。Windows 精简运行包不包含这个技能。不要把这个技能安装到 Xray 主机上。
 
 ## 📦 安装与环境要求
 
 需要已经安装的 Node.js 22.19.0 或更新版本及 npm。安装器不会安装 Node.js。
 
-首个公开版本 0.1.0 的 Windows 安装包是 GitHub Release 标签 `v0.1.0` 上的 `routequay-runtime-win.zip`。解压后，在该目录执行：
+当前官方版本 0.2.0 的 Windows 安装包是 GitHub Release 标签 `v0.2.0` 上的 `routequay-runtime-win.zip`。首个公开版本仍是标签 `v0.1.0`。解压当前这份压缩包后，在该目录执行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -ConfirmPath
@@ -213,7 +213,7 @@ npm run test:unit
 npm run test:safety
 ```
 
-`npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测、2026-11-28 的 Debian `add-client`、2026-11-30 的主机加固与出口自检，2026-12-04 的 Debian 与 Ubuntu `inbound` SSH 计划、应用和恢复，以及 2026-12-05 在已接管的 Debian 13 与 Ubuntu 24.04 测试节点上的监听端口应用。本地 mock 测试通过不等于新环境一定部署成功。
+`npm run check` 汇总文件白名单、路径与敏感模式检查及本候选选取的核心、导出器、SSH、CLI 及 smoke 检查，不等于原完整应用测试集。Ubuntu 24.04 / Debian 13 的公网 HTTPS 实机验收另有记录。测试说明包含 2026-11-21 的客户端检查、2026-11-23 的客户端验收复测、2026-11-28 的 Debian `add-client`、2026-11-30 的主机加固与出口自检，2026-12-04 的 Debian 与 Ubuntu `inbound` SSH 计划、应用和恢复，2026-12-05 在已接管的 Debian 13 与 Ubuntu 24.04 测试节点上的监听端口应用，以及 2026-12-06 的 Hysteria2 记录和同日对已有目录的 REALITY `export --out` 复测。本地 mock 测试通过不等于新环境一定部署成功。
 
 测试依据与限制见 [测试说明](docs/TESTING.zh-CN.md)。使用之后的核对见 [使用后自检](docs/CHECKLIST.zh-CN.md)。
 
@@ -230,7 +230,7 @@ npm run test:safety
 
 ## 🗺️ 后续方向
 
-**v0.1.0** 是首个公开版本（GitHub 标签 `v0.1.0`）。该范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 修改标签为 `vpncp-reality` 的首装入站。SNI 与握手目标不改监听端口、密钥、shortId、flow 或 `minClientVer`。`--port` 只改监听端口，不能与 SNI 或握手目标同时使用，也不调用 `harden`，不删除防火墙或云安全组规则。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成 SNI 与握手目标的真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。那次没有改监听端口。2026-12-05（Asia/Shanghai）在同样已接管的两台测试节点上，`inbound --apply --port` 把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。官方安装路径和实机重启失败回滚仍未覆盖，这次记录也不重测 SNI 或握手目标。可选的 Hysteria2 与双栈已经有本地夹具，并在 2026-12-06 有一台新的空测试机记录（隔离 HTTP 204 自检、客户端导入和一次测速）。那次记录不是普遍部署保证，一次测速也不是基准。Web 管理、其他连接技术和线路评测同样**不构成功能承诺**。
+**v0.2.0** 是当前官方版本（GitHub 标签 `v0.2.0`，2026-12-07 Asia/Shanghai 发布，提交 `6a94a7d990925b2af8a8714d99771448df255d0f`）。**v0.1.0** 仍是首个公开版本（标签 `v0.1.0`，提交 `43c5991988da06af080cf3b37a1de40ab72016d7`）。v0.2.0 是 v0.1.0 之后的功能版本。默认安装仍是仅 REALITY。可选 Hysteria2 在显式请求时与已经安装的 Xray 进程共用；已接管节点使用 `routequay hysteria2`。单格式 REALITY `export --out` 在目标已经是目录时写入该格式的规范文件名，命令仍不创建这个目录。Path B 技能已同步这些命令，不进入 Windows 精简运行包，也不安装到 Xray 主机。没有官方的 Hysteria2 sing-box JSON 导出。Hysteria2 URI 仍保留非官方 `alpn=h3`。这不是 1.0，也不是完整支持矩阵。v0.1.0 范围内已交付：Xray CLI 核心能力、本机客户端分组、可选 Path B 本机助手技能，以及空机 `setup` 的 `--port`、`--server-name`、`--reality-target` 等首装参数。稳定范围仍是 Xray CLI。`routequay inbound` 修改标签为 `vpncp-reality` 的首装入站。SNI 与握手目标不改监听端口、密钥、shortId、flow 或 `minClientVer`。`--port` 只改监听端口，不能与 SNI 或握手目标同时使用，也不调用 `harden`，不删除防火墙或云安全组规则。2026-12-04（Asia/Shanghai）已在已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点上完成 SNI 与握手目标的真实 SSH 计划、应用和恢复；数据根是已有检出节点状态，不是官方安装路径，也没有客户端握手。那次没有改监听端口。2026-12-05（Asia/Shanghai）在同样已接管的两台测试节点上，`inbound --apply --port` 把监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。官方安装路径和实机重启失败回滚仍未覆盖，这次记录也不重测 SNI 或握手目标。v0.2.0 的可选 Hysteria2 已有本地夹具，并在 2026-12-06 有一台新的空测试机记录（隔离 HTTP 204 自检、客户端导入和一次测速）。那次记录不是普遍部署保证，一次测速也不是基准。实机尚未重测路径还不存在时的 `export --out` 文件路径，也尚未再次实机复测 Hysteria2 `--out`。SSH 监听不止一个端口时，`harden` 仍可能返回 `HARDEN_SSH_PORT_MISMATCH`。官方安装路径上的 `add-client`、`inbound` 与 `harden` 实机重测仍未做，较早接管的 Ubuntu 节点上的 `harden --apply` 也仍未做。Web 管理、Hysteria2 以外的协议和线路评测仍**不构成功能承诺**。
 
 详见 [路线图](docs/ROADMAP.zh-CN.md)。
 
