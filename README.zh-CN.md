@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-456e91?style=flat-square&amp;labelColor=555555" alt="MIT 许可证"></a>
 </p>
 
-**当前状态：** 首个公开版本是 0.1.0。Windows 安装使用 GitHub Release 标签 `v0.1.0` 的精简运行包 `routequay-runtime-win.zip`。这不是 1.0；实机范围仍以[测试说明](docs/TESTING.zh-CN.md)里已经记录的有限结果为准。
+**当前状态：** 当前官方版本是 0.2.0。首个公开版本是 0.1.0。Windows 安装使用 GitHub Release 标签 `v0.2.0` 的精简运行包 `routequay-runtime-win.zip`。这不是 1.0；实机范围仍以[测试说明](docs/TESTING.zh-CN.md)里已经记录的有限结果为准。
 
 RouteQuay 是轻量、快捷、安全的网络接入与服务器管理工具，以简洁部署、本地优先、默认安全和明确可控为理念。**首次发布重点是 Xray CLI**，而不是完整的 VPN、内网组网平台或 Web 管理面板。
 
@@ -240,4 +240,4 @@ npm run test:safety
 
 ## 📜 许可证
 
-RouteQuay 采用 [MIT License](LICENSE)，Copyright (c) 2026 ForgottenLab。本仓库公开源码。版本 0.1.0 以 GitHub Release 标签 `v0.1.0` 分发精简 Windows 运行包，不提供独立 EXE。Xray 本体是采用独立 MPL-2.0 许可证的软件，不受本项目 MIT 许可替代。详见[许可证审阅](docs/LICENSE-REVIEW.md)。
+RouteQuay 采用 [MIT License](LICENSE)，Copyright (c) 2026 ForgottenLab。本仓库公开源码。版本 0.2.0 以 GitHub Release 标签 `v0.2.0` 分发精简 Windows 运行包，不提供独立 EXE。Xray 本体是采用独立 MPL-2.0 许可证的软件，不受本项目 MIT 许可替代。详见[许可证审阅](docs/LICENSE-REVIEW.md)。

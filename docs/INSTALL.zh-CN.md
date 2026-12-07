@@ -2,7 +2,7 @@
 
 [English](INSTALL.md) | [简体中文 README](../README.zh-CN.md) | [使用后自检](CHECKLIST.zh-CN.md)
 
-版本 0.1.0 从 GitHub Release 标签 `v0.1.0` 提供精简 Windows 运行包。资产文件名是 `routequay-runtime-win.zip`。解压后运行包内的 `scripts/install.ps1`；不要只下载这一个脚本。也可以从当前仓库的同一路径安装。安装器不会安装 Node.js，不会修改系统级 PATH，也不会删除私有节点状态。
+版本 0.2.0 从 GitHub Release 标签 `v0.2.0` 提供精简 Windows 运行包。资产文件名是 `routequay-runtime-win.zip`。解压后运行包内的 `scripts/install.ps1`；不要只下载这一个脚本。也可以从当前仓库的同一路径安装。安装器不会安装 Node.js，不会修改系统级 PATH，也不会删除私有节点状态。
 
 可选的本机助手技能在仓库 `.agents/skills/routequay/`。安装器不把它复制进运行包，也不会把它安装到远端主机。不加载它时，`routequay` 仍然完整可用。
 
@@ -14,10 +14,10 @@
 
 OpenSSH、已配置的 SSH 主机别名和已知主机密钥，与在仓库目录中运行时相同。
 
-## 取得 v0.1.0 运行包
+## 取得 v0.2.0 运行包
 
 1. 确认本机已经安装 Node.js 和 npm。版本以 `package.json` 的 `engines.node` 为准（当前为 `>=22.19.0`）。安装器只检查这个版本，不会代为安装 Node.js。
-2. 从 GitHub Release 标签 `v0.1.0` 下载 `routequay-runtime-win.zip`。这份文件由 `npm run pack:runtime` 生成，文件名本身不带版本号；版本写在 Release 标签和包内 `package.json` 的 `0.1.0`。
+2. 从 GitHub Release 标签 `v0.2.0` 下载 `routequay-runtime-win.zip`。这份文件由 `npm run pack:runtime` 生成，文件名本身不带版本号；版本写在 Release 标签和包内 `package.json` 的 `0.2.0`。
 3. 解压整个压缩包。PowerShell 安装脚本位于解压目录的 `scripts/install.ps1`，并且要和包内的 `package.json`、程序文件放在一起运行。
 
 ## 安装
@@ -132,7 +132,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Action uninstall -Yes
 ```
 
-已有 Windows 安装的更新，在新解压的 v0.1.0 运行包目录，或该版本的检出目录，执行上面的第一条命令。它替换现有目标目录中的程序文件，不删除 `%USERPROFILE%\.routequay\` 里的用户配置，也不迁移检出目录里的节点状态。这条命令不带 `-ConfirmPath`。交互运行会先询问是否把程序目录加入当前用户 PATH；非交互运行不修改 PATH，安装器输出的 `pathUpdated` 为 `false`。当前用户 PATH 已经包含程序目录时，只要这次没有确认 PATH，更新也不改写 PATH。传入 `-ConfirmPath` 会写入当前用户 PATH，那时 `pathUpdated` 为 `true`。系统级 PATH 仍然不改。省略 `-InstallDir` 时，目标仍是默认程序目录 `%LOCALAPPDATA%\Programs\RouteQuay`；安装时如果用了其他目录，更新时传入同一个 `-InstallDir`。
+已有 Windows 安装的更新，在新解压的 v0.2.0 运行包目录，或该版本的检出目录，执行上面的第一条命令。它替换现有目标目录中的程序文件，不删除 `%USERPROFILE%\.routequay\` 里的用户配置，也不迁移检出目录里的节点状态。这条命令不带 `-ConfirmPath`。交互运行会先询问是否把程序目录加入当前用户 PATH；非交互运行不修改 PATH，安装器输出的 `pathUpdated` 为 `false`。当前用户 PATH 已经包含程序目录时，只要这次没有确认 PATH，更新也不改写 PATH。传入 `-ConfirmPath` 会写入当前用户 PATH，那时 `pathUpdated` 为 `true`。系统级 PATH 仍然不改。省略 `-InstallDir` 时，目标仍是默认程序目录 `%LOCALAPPDATA%\Programs\RouteQuay`；安装时如果用了其他目录，更新时传入同一个 `-InstallDir`。
 
 卸载会删除程序文件、程序目录中的 `node_modules`，以及该目录对应的当前用户 PATH 项。更新和卸载都不会删除 `%USERPROFILE%\.routequay\`，也不会删除仓库里的 `local\`。
 
@@ -144,4 +144,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 npm run pack:runtime
 ```
 
-压缩包写到 `dist/routequay-runtime-win.zip`。这就是标签 `v0.1.0` 附带的资产。打包不会创建 tag，也不会创建 GitHub Release。技能目录 `.agents/skills/routequay/` 不在这份压缩包里。
+压缩包写到 `dist/routequay-runtime-win.zip`。这就是标签 `v0.2.0` 附带的资产。打包不会创建 tag，也不会创建 GitHub Release。技能目录 `.agents/skills/routequay/` 不在这份压缩包里。

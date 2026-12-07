@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-456e91?style=flat-square&amp;labelColor=555555" alt="MIT license"></a>
 </p>
 
-**Release status:** The first public version is 0.1.0. Windows install uses the slim runtime zip `routequay-runtime-win.zip` from the GitHub Release tag `v0.1.0`. This is not a 1.0 guarantee. Live coverage remains the limited record in the [testing notes](docs/TESTING.zh-CN.md).
+**Release status:** The current official version is 0.2.0. The first public version was 0.1.0. Windows install uses the slim runtime zip `routequay-runtime-win.zip` from the GitHub Release tag `v0.2.0`. This is not a 1.0 guarantee. Live coverage remains the limited record in the [testing notes](docs/TESTING.zh-CN.md).
 
 RouteQuay is a lightweight network access and server management toolkit. It is a local-first toolkit for explicit, inspectable network-access and server operations. Its **first supported scope is the Xray CLI**, not a full VPN, overlay network, or web administration platform.
 
@@ -240,4 +240,4 @@ Bug reports, feature ideas, and maintenance tasks can be reported through GitHub
 
 ## 📜 License
 
-RouteQuay is licensed under the [MIT License](LICENSE), Copyright (c) 2026 ForgottenLab. This repository is public. Version 0.1.0 distributes a slim Windows runtime on the GitHub Release tag `v0.1.0` and does not provide a standalone executable. Xray is separate software under its own MPL-2.0 license and is not relicensed by this project. See [license review](docs/LICENSE-REVIEW.md).
+RouteQuay is licensed under the [MIT License](LICENSE), Copyright (c) 2026 ForgottenLab. This repository is public. Version 0.2.0 distributes a slim Windows runtime on the GitHub Release tag `v0.2.0` and does not provide a standalone executable. Xray is separate software under its own MPL-2.0 license and is not relicensed by this project. See [license review](docs/LICENSE-REVIEW.md).
