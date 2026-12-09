@@ -84,4 +84,4 @@ One explanation, not a proven sole cause: a short window during the sandbox-rela
 
 With valid CIDRs and a reachable SSH path, `harden --plan` can be clean: nftables backend, no blockers, and add-only actions. The distro nftables package has to be present before that backend is visible. `harden` does not install firewall packages. A non-root interactive `nft` miss is expected, because harden runs as root or `sudo -n`, often `/usr/sbin/nft`.
 
-`harden --apply` has not been run on Ubuntu. `setup` does not change the firewall or SSH. Run `harden --plan` or `harden --apply` when that change is intended.
+On 2026-12-07 (Asia/Shanghai) an authorized `harden --apply` on the Ubuntu test node exited 0 with status `hardened`, `changed` true, and policy `drop`; SSH and `status` stayed ok. That does not rewrite the 2026-11-30 Debian `partial`. Before an isolated self-check, temporarily turn off a local TUN that owns the default route and the OS system proxy, then turn them back on. A timeout in that situation does not by itself show that `harden` failed. `setup` does not change the firewall or SSH. Run `harden --plan` or `harden --apply` when that change is intended.

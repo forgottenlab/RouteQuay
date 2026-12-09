@@ -109,9 +109,9 @@ routequay pull example-node
 
 `harden --plan` 不修改远端主机。安装器不会执行它。`example-node` 是操作员自己的 SSH 主机别名。用户数据根里还没有该节点的本地状态时，`pull` 在 SSH 之前返回 `SETUP_REQUIRED`。`vpncp` 是同一程序的兼容命令。不会安装 `rq`。未使用安装器时，仍可在仓库目录运行 `.\routequay.cmd` 或 `.\vpncp.cmd`。
 
-`harden --apply` 退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示这次应用已经核对通过。返回 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING` 时，先用 `status`、`harden --plan`、SSH 和下面的出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。2026-11-30 在一台 Debian 测试节点上的一次应用就是这个结果；Ubuntu 的 `--apply` 尚未执行。`setup` 不修改防火墙或 SSH。
+`harden --apply` 退出码为 0 且状态为 `hardened` 或 `unchanged` 时，才表示这次应用已经核对通过。返回 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING` 时，先用 `status`、`harden --plan`、SSH 和下面的出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。2026-11-30 在一台 Debian 测试节点上的一次应用就是这个结果。2026-12-07（Asia/Shanghai）Ubuntu 测试节点上一次授权的 `harden --apply` 退出码 0，状态 `hardened`，`changed` 为 `true`，策略 `drop`，随后 SSH 与 `status` 仍正常。这不改写上面的 Debian `partial`。隔离自检前若本机 TUN 占用默认路由或开着系统代理，应先临时关掉再测；超时本身不能证明 `harden` 失败。证据仍是隔离 HTTP 与 SOCKS 对 `generate_204` 返回 HTTP 204。`setup` 不修改防火墙或 SSH。
 
-v0.1.0 不扩大这些实机记录。Debian 上较早的 `add-client --apply` 已成功；官方安装路径上的 `add-client` 在后续改动后没有重测。Ubuntu 没有这次的 `add-client --apply`，也没有 `harden --apply`。本机分组没有真实 SSH 记录。上面的 Debian `harden --apply` 保持为 `partial`，不是 `hardened`。沙箱重启只是尚未单独证明的一种解释。自检命令里的 `端口` 是占位，不是官方默认端口。
+v0.1.0 不扩大这些实机记录。Debian 上较早的 `add-client --apply` 已成功；官方安装路径上的 `add-client` 在后续改动后没有重测。Ubuntu 没有这次的 `add-client --apply`。2026-12-07 的 Ubuntu `harden --apply` 见上一段，不把这里的 Debian `partial` 改写成 `hardened`。本机分组没有真实 SSH 记录。上面的 Debian `harden --apply` 保持为 `partial`，不是 `hardened`。沙箱重启只是尚未单独证明的一种解释。自检命令里的 `端口` 是占位，不是官方默认端口。
 
 SSH 中断可以让安装收据停留在 `unknown`，随后 `setup` 返回 `TRANSACTION_RECOVERY_REQUIRED`（退出码 3）。保留本地安装 journal 和远端备份收据。追加客户端时若远端回滚没有完成，代码是 `CLIENT_CHANGE_ROLLBACK_FAILED`。期望的配置已经在服务器上时，之后的 `--apply` 只补写本地文件，计划动作是 `finish-client`，不会再追加一个 UUID。不要手工删除客户端变更 journal。期望配置已经在服务器上时，journal 要留下来，下次 `--apply` 才能走 `finish-client`。
 

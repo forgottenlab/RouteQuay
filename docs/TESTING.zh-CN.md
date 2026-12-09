@@ -13,7 +13,7 @@
 - 2026-11-21（Asia/Shanghai，UTC+8）在这两台已测 VPS 上补充了有限的 Mihomo、FlClash 与 v2rayN 二维码图像导入记录。边界见下文同名小节，不扩大发行版或客户端范围，也不改写更早的安装验收。
 - 2026-11-23 复测了 FlClash 0.9.4 对官方 profile 的文件导入（两台验收节点的延迟测试成功）、Shadowrocket 的导入，以及 sing-box 1.14.4 对 Xray 26.11.9 的 REALITY 握手。结果与边界见下文同名小节，不扩大发行版范围，也不改写更早的安装验收。
 - 2026-11-28（Asia/Shanghai，13:18–13:19）：检出目录中的 CLI 在一台 Debian 测试节点上执行 `add-client --apply`，退出码 0，结果为 `client-added`。官方路径上的 `add-client` 没有重测，Ubuntu 没有执行，本机分组也没有在真实 SSH 主机上执行。
-- 2026-11-30：同一类检出 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，结果为 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过，已有客户端经出口自检返回 `204`。Ubuntu 的 `harden --apply` 尚未执行。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
+- 2026-11-30：同一类检出 CLI 在一台 Debian 测试节点上执行一次 `harden --apply`，结果为 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`。随后 `status` 与 `harden --plan` 通过，已有客户端经出口自检返回 `204`。写这条 2026-11-30 记录时，Ubuntu 的 `harden --apply` 尚未执行；2026-12-07 的记录见下文。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
 - 2026-12-04（Asia/Shanghai）：操作员助手用本 PR 的 CLI（`61187b0`），从单独的沙箱工作区运行，`--data-dir` 指向已有检出节点状态，对已接管的 Debian 13 与 Ubuntu 24.04 LTS 测试节点执行了 `inbound` 的只读 `--plan`、授权 `--apply`（先到 `www.microsoft.com:443`，再回到 `www.cloudflare.com:443`）和随后的 `status`。这不是 GitHub Actions 的 Linux check，也不是本地夹具。官方安装路径没有使用。没有客户端握手，也没有改监听端口。详见下文「2026-12-04 `inbound` 实机 SSH」。
 - 2026-12-05（Asia/Shanghai）：已接管的 Debian 13 与 Ubuntu 24.04 测试节点上执行了 `routequay inbound --apply --port`，把标签 `vpncp-reality` 的监听端口从 8443 改到 8444，并留在 8444。8444 只是这次核实过的监听端口，空机 `setup --port` 的默认仍是 8443。这不是 GitHub Actions 的 Linux check，也不是本地夹具。官方安装路径没有使用。没有实机重启失败回滚，也没有重测 SNI 或握手目标。详见下文「2026-12-05 `inbound --port` 实机 SSH」。
 - `inbound --port` 的本地 mock 和 `python3` 夹具不连接真实 SSH。GitHub Actions 的 Linux check 跑的是同一套夹具，不能代替 2026-12-05 的实机，也不能把那次实机写成已经覆盖官方安装路径或重启失败回滚。详见下文「入站监听端口」。
@@ -203,7 +203,7 @@ Xray 端口来自夹具配置里的托管入站。回环地址上的入站不计
 
 应用回归使用 Python 夹具和 CLI 假 SSH 传输。用例覆盖应用后服务异常、探测失败、仍有待执行动作、部分变更及沙箱恢复故障。应用失败时保留受信任的错误码和 blocker，`changed: true` 表示已确认有变更，`false` 表示已确认没有剩余变更，`null` 表示无法确认是否发生变更。失败状态 `unknown` 也可与 `changed: true` 同时出现，表示已知有变更、最终状态仍待核对。`rollback: verified` 指本次配置恢复已经验证，先前追加的防火墙变更仍可能保留。终端和 JSON 使用相同的状态、错误码和退出码。
 
-这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异。本地夹具不代表已经在 VPS 上执行过这套默认。2026-11-30 的 Debian 检出 CLI 记录见下文；那一次 `--apply` 的结果是 `partial`。2026-12-05 的 Debian 监听端口记录里另有一次授权的 `harden --apply`，只追加当时的新端口，退出码 0，状态 `hardened`。那次不改写 2026-11-30 的 `partial`。见「2026-12-05 `inbound --port` 实机 SSH」。Ubuntu 的 `--apply` 仍未执行。
+这些检查使用仓库测试里的 `python3` 命令名。它们不覆盖真实 nftables、ufw、firewalld 或 systemd 的语法差异。本地夹具不代表已经在 VPS 上执行过这套默认。2026-11-30 的 Debian 检出 CLI 记录见下文；那一次 `--apply` 的结果是 `partial`。2026-12-05 的 Debian 监听端口记录里另有一次授权的 `harden --apply`，只追加当时的新端口，退出码 0，状态 `hardened`。那次不改写 2026-11-30 的 `partial`。见「2026-12-05 `inbound --port` 实机 SSH」。2026-12-07 的 Ubuntu 测试节点另有一次授权的 `harden --apply`，见下文；它不改写上面两次 Debian 记录。
 
 ### 2026-11-28 主机加固本地检查
 
@@ -231,7 +231,7 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 同日一次授权的 `harden --apply --json` 返回退出码 3，`status` 为 `partial`，`changed` 为 `true`，代码为 `HARDEN_XRAY_PORT_NOT_LISTENING`，结果里没有 `rollback`。紧接着的 `status` 退出码为 0，节点为 `managed`，SSH 可达，Xray 为 `active`，`diskMatchesRunning` 为 `true`，已有客户端 ref 仍在。随后的 `harden --plan` 退出码为 0，没有阻塞，也没有剩余动作；nftables 策略为 `drop`，来源限制已经完成，`sshKeyOnly` 和 `sandbox` 为 `unchanged`。操作员确认交互 SSH 仍然可用。
 
-一种尚未单独证明的解释是：与沙箱有关的 Xray 重启有一个短窗口，事后检查当时没有看到监听，服务随后恢复。看到 `partial` 时，用 `status`、`harden --plan`、SSH 和出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。Ubuntu 的 `harden --apply` 尚未执行。
+一种尚未单独证明的解释是：与沙箱有关的 Xray 重启有一个短窗口，事后检查当时没有看到监听，服务随后恢复。看到 `partial` 时，用 `status`、`harden --plan`、SSH 和出口自检重新核对。不要立刻再次 `--apply`，也不要手改主机防火墙。写到这里时 Ubuntu 的 `harden --apply` 尚未执行。2026-12-07 的记录见「2026-12-07（Asia/Shanghai）Ubuntu `harden --apply` 与操作机 TUN / 系统代理」。
 
 **2026-11-30（Asia/Shanghai，晚间）出口自检。** 普通 `ping` 不作为结论。客户端切换到这台 Debian 测试节点后，Windows curl 经客户端已经在监听的本地 HTTP 端口和 SOCKS 端口，向 `https://www.gstatic.com/generate_204` 发 HEAD 请求。Windows 自带 curl 使用 schannel。未加 `--ssl-no-revoke` 时，可用隧道仍可能在 `HTTP/1.1 200 Connection established` 之后报 `CRYPT_E_REVOCATION_OFFLINE`（0x80092013）。加上该参数后，两条端口都返回 `HTTP/1.1 204 No Content`。SOCKS 使用 `socks5h://`。这不是 RouteQuay 的默认端口。步骤见[使用后自检](CHECKLIST.zh-CN.md)。
 
@@ -239,7 +239,7 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 本节只记录操作员在一台新的空测试机上已经看到的结果。不写广域网地址、主机名、凭据、证书指纹或完整分享链接。可用性以隔离出口自检为准：临时隔离客户端，经 HTTP 和 SOCKS 向 `https://www.gstatic.com/generate_204` 得到最终 HTTP 204。图形界面的延迟测试只在成功时作为旁证。延迟为 -1 或显示「跳过测试」不是可用性证明。节点出现在列表里也不是连通证明。默认 `setup` 仍然只安装 VLESS/REALITY。双栈必须显式选择。
 
-**2026-12-07（Asia/Shanghai）操作机 TUN / 系统代理。** 在仍开着占用默认路由的 TUN、以及系统代理时，对已执行 `harden --apply` 的 Ubuntu 测试节点与作为对照的 Debian 节点做隔离自检，HTTP/SOCKS 均超时（curl exit 28，先出现 `200 Connection established`）。主机自身访问 `generate_204` 返回 204；主机防火墙仅为 input 默认丢弃，不是 OUTPUT/FORWARD；监听端口的 TCP 仍可达；SSH 正常。临时关闭 TUN 与系统代理后，两台节点隔离自检均得到最终 HTTP 204（HTTP 与 SOCKS）。系统代理已恢复；TUN 需在客户端界面自行重新打开。结论：该超时是操作机本机路径干扰，不能据此断定新节点或 `harden` 失败。搭建新 VPS 时常叠在现有代理之上，隔离自检前应先临时关闭 TUN / 系统代理，测完再打开。详见[使用后自检](CHECKLIST.zh-CN.md)。
+**2026-12-07（Asia/Shanghai）Ubuntu `harden --apply` 与操作机 TUN / 系统代理。** 同日一次授权的 Ubuntu 测试节点 `harden --apply` 退出码 0，状态 `hardened`，`changed` 为 `true`，策略 `drop`。随后 SSH 与 `status` 仍正常。这不是官方安装路径上的重测，也不改写 2026-11-30 那次 Debian `partial`。在仍开着占用默认路由的 TUN、以及系统代理时，对已执行 `harden --apply` 的 Ubuntu 测试节点与作为对照的 Debian 节点做隔离自检，HTTP/SOCKS 均超时（curl exit 28，先出现 `200 Connection established`）。主机自身访问 `generate_204` 返回 204；主机防火墙仅为 input 默认丢弃，不是 OUTPUT/FORWARD；监听端口的 TCP 仍可达；SSH 正常。临时关闭 TUN 与系统代理后，两台节点隔离自检均得到最终 HTTP 204（HTTP 与 SOCKS）。系统代理已恢复；TUN 需在客户端界面自行重新打开。结论：该超时是操作机本机路径干扰，不能据此断定新节点或 `harden` 失败。搭建新 VPS 时常叠在现有代理之上，隔离自检前应先临时关闭 TUN / 系统代理，测完再打开。详见[使用后自检](CHECKLIST.zh-CN.md)。
 
 **隔离自检。** 空机安装之后，隔离 REALITY 自检经 HTTP 和 SOCKS 都返回最终 HTTP 204。在同一个 Xray 进程上追加 Hysteria2 之后，隔离 Hysteria2/QUIC 自检使用本机私有 CA，并且 `allowInsecure=false`，经 HTTP 和 SOCKS 也返回最终 HTTP 204。
 
@@ -268,15 +268,17 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 **实机复测（`2fa278a`）。** 2026-12-06（Asia/Shanghai），同一台 Windows 操作员机器对同一台当天 Hysteria2 记录里的测试主机，使用分支 `2fa278aa8df82648a60cf6d64ef3b8236d050b19`。操作员先建好目标目录，再把这个已有目录传给 `--out`。`v2rayn`、`vless-qr`、`mihomo-provider`、`mihomo-profile`、`sing-box` 各自第一次退出码 0，状态 `exported`；同字节再导出一次，退出码 0，状态 `unchanged`。`LOCAL_OR_REMOTE_OPERATION_FAILED`（退出码 4）没有再出现。`PRIVATE_ACL_UNAVAILABLE` 没有出现。默认路径上的 `v2rayn` 与 `sing-box` 退出码 0，状态 `unchanged`，这两份默认文件的哈希没有变化，`--out` 没有覆盖它们。另一次内容不同的探测返回 `OUTPUT_EXISTS`，退出码 2，`changed=false`，没有覆盖占位内容。这次只覆盖上述五种 REALITY 格式和这台 Windows 操作员机器。没有改测其他客户端或其他平台，也没有把 Hysteria2 的 `--out` 再测一遍。路径还不存在时的文件路径行为没有纳入这次实机。
 
+**单格式 Hysteria2 `export --out` 对齐（PR #29 合并前）。** 对齐合并前，操作员机器上做了一次仅导出的实机复测，没有 `--apply`。已存在目录为 `exported`；尚不存在的路径写成文件，状态 `exported`；父目录不存在时为 `PRIVATE_STORAGE_UNAVAILABLE`；同字节再次导出为 `unchanged`。这次不另开客户端矩阵，也不把 2026-12-06 那次五种 REALITY 格式的已有目录复测改写成已经覆盖「路径还不存在」。这次对齐在 `main` 上，属于尚未发布的 0.2.1，不在 v0.2.0 Release 里。
+
 ## 不能从当前结果推断的事项
 
 - 不代表对所有 Linux 版本或云服务商提供兼容保证。
 - 不代表已经验证长期稳定性、全部网络运营商或高负载吞吐。
 - 不代表实验性的 Web 管理功能达到可发布质量。
-- 本地模拟通过不等于远端实机测试重新执行。v0.1.0 不新增实机记录。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu；Ubuntu 也没有这次的 `add-client --apply`。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。沙箱重启窗口仍是尚未单独证明的解释。Ubuntu 的 `harden --apply` 尚未执行。本机分组没有真实 SSH 记录。普通 `ping` 不是出口自检的结论。文档里的本地端口写成 `端口`，不是官方默认。
+- 本地模拟通过不等于远端实机测试重新执行。v0.1.0 不新增实机记录。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu；Ubuntu 也没有这次的 `add-client --apply`。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。沙箱重启窗口仍是尚未单独证明的解释。2026-12-07 的 Ubuntu 测试节点 `harden --apply` 退出码 0，状态 `hardened`，`changed` 为 `true`，策略 `drop`，SSH 与 `status` 仍正常；它不把 2026-11-30 的 Debian 结果改写成 `hardened`。本机分组没有真实 SSH 记录。普通 `ping` 不是出口自检的结论。文档里的本地端口写成 `端口`，不是官方默认。
 - 2026-12-04 的 `inbound` 实机 SSH 只覆盖检出数据根上的 SNI 与握手目标计划、应用和恢复。它不覆盖官方安装路径、客户端握手、实机 `finish-inbound`、重启失败回滚或实机 TLS 预检失败。它也没有改监听端口，也不调用 `harden`。GitHub Actions 的 Linux check 不能代替这次 SSH。
 - 2026-12-05 的 `inbound --apply --port` 把已接管的 Debian 13 与 Ubuntu 24.04 测试节点上标签 `vpncp-reality` 的监听端口从 8443 改到 8444，并留在 8444。8444 不是空机 `setup --port` 的默认值，默认仍是 8443。这次不覆盖官方安装路径，也不覆盖重启失败回滚，也不重测 SNI 或握手目标。`inbound` 没有改云安全组或主机防火墙。Debian 上另一次授权的 `harden --apply` 只追加了这次新端口的主机防火墙放行，退出码 0，状态 `hardened`，没有删除已有的 8443 主机防火墙放行，云安全组不变。2026-11-30 那次 Debian `harden --apply` 仍是 `partial`，不要把两次写成同一次。Ubuntu 的 `harden --apply` 在这次记录里没有执行。本地夹具不能代替这次实机，这次实机也不能代替尚未发生的重启失败回滚。
-- 2026-12-06 的 Hysteria2 记录只覆盖一台新的空测试机、一次隔离自检和一次测速。它不证明所有线路、所有客户端版本或长期稳定。图形界面延迟成功只是旁证；-1 / 「跳过测试」和列表里出现节点都不是连通证明。FlClash 后来的 Hysteria2 延迟超时记成间歇 UDP/QUIC 不稳定，不记成证书钉失败，也不记成这条链路已经不可用。一次测速不是基准，也不证明 Hysteria2 或 UDP 总是更快。本仓库的云环境没有做这次 SSH、QUIC 或客户端导入。同日在 `ee1a07a` 上，REALITY 五种格式的 `export --out` 到已有新目录返回 `LOCAL_OR_REMOTE_OPERATION_FAILED`（退出码 4），默认路径导出是 `unchanged`。导入包用的是 apply 已写文件的字节副本，源文件未改。原因是单次导出把该目录当成文件去读。本地夹具已覆盖修复。同日稍后，同一台 Windows 操作员机器对同一台测试主机，用 `2fa278aa8df82648a60cf6d64ef3b8236d050b19` 复测：先建好目录再作为 `--out`。五种 REALITY 格式首次退出码 0、`exported`，同字节再次导出退出码 0、`unchanged`。`LOCAL_OR_REMOTE_OPERATION_FAILED` 没有再出现，`PRIVATE_ACL_UNAVAILABLE` 也没有出现。默认路径的 `v2rayn` 与 `sing-box` 仍是退出码 0、`unchanged`，哈希未变。内容不同的探测是 `OUTPUT_EXISTS`，退出码 2，`changed=false`。这次实机不覆盖其他客户端、其他平台，也不把 Hysteria2 的 `--out` 再测一遍。这不推翻默认路径的 REALITY 导出，也不推翻 `e609e41` 上 `hysteria2` 与 `hysteria2-qr` 写到新目录的成功。默认 `mihomo-dual` 在探测修复后由夹具覆盖；FlClash 导入过带叶子钉的 YAML。修复之后没有再单独实机导入一份全新的默认 `mihomo-dual`。
+- 2026-12-06 的 Hysteria2 记录只覆盖一台新的空测试机、一次隔离自检和一次测速。它不证明所有线路、所有客户端版本或长期稳定。图形界面延迟成功只是旁证；-1 / 「跳过测试」和列表里出现节点都不是连通证明。FlClash 后来的 Hysteria2 延迟超时记成间歇 UDP/QUIC 不稳定，不记成证书钉失败，也不记成这条链路已经不可用。一次测速不是基准，也不证明 Hysteria2 或 UDP 总是更快。本仓库的云环境没有做这次 SSH、QUIC 或客户端导入。同日在 `ee1a07a` 上，REALITY 五种格式的 `export --out` 到已有新目录返回 `LOCAL_OR_REMOTE_OPERATION_FAILED`（退出码 4），默认路径导出是 `unchanged`。导入包用的是 apply 已写文件的字节副本，源文件未改。原因是单次导出把该目录当成文件去读。本地夹具已覆盖修复。同日稍后，同一台 Windows 操作员机器对同一台测试主机，用 `2fa278aa8df82648a60cf6d64ef3b8236d050b19` 复测：先建好目录再作为 `--out`。五种 REALITY 格式首次退出码 0、`exported`，同字节再次导出退出码 0、`unchanged`。`LOCAL_OR_REMOTE_OPERATION_FAILED` 没有再出现，`PRIVATE_ACL_UNAVAILABLE` 也没有出现。默认路径的 `v2rayn` 与 `sing-box` 仍是退出码 0、`unchanged`，哈希未变。内容不同的探测是 `OUTPUT_EXISTS`，退出码 2，`changed=false`。这次实机不覆盖其他客户端、其他平台，也不把 Hysteria2 的 `--out` 再测一遍。这句话只描述 2026-12-06 的这次复测。PR #29 合并前另有一次仅导出的单格式 Hysteria2 `--out` 对齐复测，见上文。这不推翻默认路径的 REALITY 导出，也不推翻 `e609e41` 上 `hysteria2` 与 `hysteria2-qr` 写到新目录的成功。默认 `mihomo-dual` 在探测修复后由夹具覆盖；FlClash 导入过带叶子钉的 YAML。修复之后没有再单独实机导入一份全新的默认 `mihomo-dual`。
 - 已知范围，这次不另开工作：SSH 监听不止一个端口时，`harden` 可以返回 `HARDEN_SSH_PORT_MISMATCH`。仍然没有官方的 Hysteria2 sing-box 导出。Hysteria2 URI 仍保留非官方的 `alpn=h3`，供已经读取该参数的客户端使用；证书钉是官方的 `pinSHA256`。
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。

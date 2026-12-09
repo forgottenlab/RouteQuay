@@ -84,4 +84,4 @@ FlClash 桌面端扫码是已知失败：桌面扫描插件没有实现图像分
 
 `harden --plan` 在网段有效且 SSH 可达时，可以是干净的：nftables 后端、没有阻塞、动作只追加。主机上需要已经有发行版的 nftables，后端才会被看见。`harden` 不安装防火墙软件包。非 root 的交互式 `nft` 找不到，不能单独当成产品故障，因为加固以 root 或 `sudo -n` 运行，常见路径是 `/usr/sbin/nft`。
 
-Ubuntu 上还没有执行过 `harden --apply`。`setup` 不修改防火墙或 SSH。需要时另执行 `harden --plan` 或 `harden --apply`。
+2026-12-07（Asia/Shanghai）Ubuntu 测试节点上一次授权的 `harden --apply` 退出码 0，状态 `hardened`，`changed` 为 `true`，策略 `drop`，随后 SSH 与 `status` 仍正常。这不改写 2026-11-30 的 Debian `partial`。隔离自检前先临时关闭占用默认路由的 TUN 和系统代理，测完再打开。这种超时不能据此断定 `harden` 失败。`setup` 不修改防火墙或 SSH。需要时另执行 `harden --plan` 或 `harden --apply`。

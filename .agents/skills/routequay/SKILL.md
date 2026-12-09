@@ -60,7 +60,7 @@ Path A 是产品。不加载本技能时，`routequay` 仍然完整可用。本�
 
 ## 命令
 
-`example-node` 是操作员自己的 SSH 主机别名，不是预设服务器。省略 `--out` 时，文件写到当前私有数据目录；CLI 会打印路径。操作员没有指定目录时，不要另选一个目录。带 `--out` 时，不要新建目录。路径已经是目录时，在里面写入默认文件名。单次 `export` 的路径还不存在时，把它当作文件路径，父目录必须已经存在。`pull`、带 `--group` 的 `export`，以及 Hysteria2 的 `--out`，都必须是已经存在的目录。
+`example-node` 是操作员自己的 SSH 主机别名，不是预设服务器。省略 `--out` 时，文件写到当前私有数据目录；CLI 会打印路径。操作员没有指定目录时，不要另选一个目录。带 `--out` 时，不要新建目录。路径已经是目录时，在里面写入默认文件名。单次 `export`（含 `hysteria2`、`hysteria2-qr`、`mihomo-dual`）的路径还不存在时，把它当作文件路径，父目录必须已经存在。`pull` 与带 `--group` 的 `export` 的 `--out` 仍必须是已经存在的目录。
 
 ```text
 allowed-commands: setup status endpoint export pull add-client group init-config harden inbound hysteria2
