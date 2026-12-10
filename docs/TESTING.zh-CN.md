@@ -268,7 +268,7 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 **实机复测（`2fa278a`）。** 2026-12-06（Asia/Shanghai），同一台 Windows 操作员机器对同一台当天 Hysteria2 记录里的测试主机，使用分支 `2fa278aa8df82648a60cf6d64ef3b8236d050b19`。操作员先建好目标目录，再把这个已有目录传给 `--out`。`v2rayn`、`vless-qr`、`mihomo-provider`、`mihomo-profile`、`sing-box` 各自第一次退出码 0，状态 `exported`；同字节再导出一次，退出码 0，状态 `unchanged`。`LOCAL_OR_REMOTE_OPERATION_FAILED`（退出码 4）没有再出现。`PRIVATE_ACL_UNAVAILABLE` 没有出现。默认路径上的 `v2rayn` 与 `sing-box` 退出码 0，状态 `unchanged`，这两份默认文件的哈希没有变化，`--out` 没有覆盖它们。另一次内容不同的探测返回 `OUTPUT_EXISTS`，退出码 2，`changed=false`，没有覆盖占位内容。这次只覆盖上述五种 REALITY 格式和这台 Windows 操作员机器。没有改测其他客户端或其他平台，也没有把 Hysteria2 的 `--out` 再测一遍。路径还不存在时的文件路径行为没有纳入这次实机。
 
-**单格式 Hysteria2 `export --out` 对齐（PR #29 合并前）。** 对齐合并前，操作员机器上做了一次仅导出的实机复测，没有 `--apply`。已存在目录为 `exported`；尚不存在的路径写成文件，状态 `exported`；父目录不存在时为 `PRIVATE_STORAGE_UNAVAILABLE`；同字节再次导出为 `unchanged`。这次不另开客户端矩阵，也不把 2026-12-06 那次五种 REALITY 格式的已有目录复测改写成已经覆盖「路径还不存在」。这次对齐在 `main` 上，属于尚未发布的 0.2.1，不在 v0.2.0 Release 里。
+**单格式 Hysteria2 `export --out` 对齐（PR #29 合并前）。** 对齐合并前，操作员机器上做了一次仅导出的实机复测，没有 `--apply`。已存在目录为 `exported`；尚不存在的路径写成文件，状态 `exported`；父目录不存在时为 `PRIVATE_STORAGE_UNAVAILABLE`；同字节再次导出为 `unchanged`。这次不另开客户端矩阵，也不把 2026-12-06 那次五种 REALITY 格式的已有目录复测改写成已经覆盖「路径还不存在」。这次对齐在 **v0.2.1**，不在 v0.2.0 Release 里。
 
 ## 不能从当前结果推断的事项
 
