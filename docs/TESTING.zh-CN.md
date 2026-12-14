@@ -8,6 +8,7 @@
 
 - Hysteria2 与双栈的仓库检查仍然只有本地 mock 和临时证书夹具。这些检查不连接真实 SSH，不在已接管节点上改 8444 的 REALITY 入站，也不创建云安全组规则。默认 `setup` 仍然只生成 VLESS/REALITY。本地夹具覆盖 `export --to hysteria2|hysteria2-qr|mihomo-dual` 的再次导出：不带 `--hysteria2-ca` 时，Mihomo YAML 使用探测给出的服务器叶子证书 `fingerprint`，`skip-cert-verify` 保持 false；URI 与二维码使用同一 SHA-256 的官方查询参数 `pinSHA256`，并且没有 `insecure`。拿不到指纹时这三种导出都是 `HYSTERIA2_CERT_UNAVAILABLE`。没有该字段的旧文件再导出时是 `OUTPUT_EXISTS`，不覆盖；`pull` 或新的 `--out` 路径才会写出新文件。本仓库的云环境没有做这次 QUIC 或客户端导入。夹具通过不能写成下文的实机，那次实机也不能写成所有线路都已证明。
 - 2026-12-06（Asia/Shanghai）：一台新的空测试机上做了隔离 REALITY 与 Hysteria2/QUIC 出口自检，以及客户端导入和一次测速。同日在 `ee1a07a` 上，REALITY 格式的 `export --out` 到已有新目录失败，默认路径导出成功。原因是单次导出把该目录当成文件去读，原始文件系统错误被包成 `LOCAL_OR_REMOTE_OPERATION_FAILED`。本地夹具已覆盖修复。同日在同一台 Windows 操作员机器上，对同一台当天 Hysteria2 记录里的测试主机，用 `2fa278aa8df82648a60cf6d64ef3b8236d050b19` 复测了 REALITY `export --out`：先建好目录再传入，五种格式首次为 `exported`，同字节再次导出为 `unchanged`，`LOCAL_OR_REMOTE_OPERATION_FAILED` 没有再出现。详见下文。
+- 2026-12-14（Asia/Shanghai）：Windows 11 虚拟机模拟空白电脑。虚拟机安装了 Node.js，官方 RouteQuay 0.2.1 安装成功，官方数据根是干净的。PowerShell 执行策略为 Restricted，因此使用 `npm.cmd` 和 `routequay.cmd`。俄勒冈节点上已经有 Xray，这次是把该节点接管进虚拟机的官方数据根，不是空机首装。`status`、`pull`、`export` 和再次 `export` 与预期相符，再次导出为 `unchanged`。约 16:31 复核：`status` 退出码 0，`managed`，SSH 已连接，服务 `active`，Xray 26.11.9，`diskMatchesRunning` 为 `true`；`pull` 退出码 0，`unchanged`，全部输出文件未变；原始 REALITY `mihomo-profile` 与原始双栈 profile 的哈希未变。FlClash 0.9.5 便携版按文件导入原始导出，经客户端自己的本地 HTTP 与 SOCKS 监听做隔离 HEAD，得到最终 HTTP 204。编辑过的副本上的便携 Mihomo 检查是实验室检查，不是这次文件导入。东京的 Ubuntu 与 Debian 没有接管；SSH 超时，云防火墙没有按当前出口配完整。这不是产品失败，也不影响俄勒冈这条主路径。详见下文「2026-12-14 Windows 空白机模拟」。
 
 - 已归档的 Ubuntu 24.04 LTS、Debian 13 实机验收：首次安装、状态校验、客户端导出、v2rayN 实际 HTTPS 请求均通过。
 - 2026-11-21（Asia/Shanghai，UTC+8）在这两台已测 VPS 上补充了有限的 Mihomo、FlClash 与 v2rayN 二维码图像导入记录。边界见下文同名小节，不扩大发行版或客户端范围，也不改写更早的安装验收。
@@ -253,7 +254,7 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 **成功。**
 
 1. 上面的隔离自检是这次可用性的证据。最终 HTTP 204 同时覆盖 REALITY，以及同一进程上显式追加之后的 Hysteria2/QUIC。
-2. FlClash 以文件导入了钉住探测到的服务器叶子证书的双栈 YAML：有 `fingerprint`，`skip-cert-verify` 为 false，没有把私有 CA 装进 Windows 根证书存储。一次试验里 VLESS 和 Hysteria2 的延迟都在 200 毫秒中段。后来一次 Hysteria2 延迟测试超时。这次超时记成间歇的 UDP/QUIC 不稳定，不是证书钉失败，也不是这条链路已经不可用。叶子证书探测修复之后，不带 `--hysteria2-ca` 的默认 `mihomo-dual` 由本地夹具覆盖。这次成功导入用的是带叶子钉的 YAML。探测修复之后，没有再对一份全新的默认 `mihomo-dual` 文件做单独的实机重新导入。
+2. FlClash 以文件导入了钉住探测到的服务器叶子证书的双栈 YAML：有 `fingerprint`，`skip-cert-verify` 为 false，没有把私有 CA 装进 Windows 根证书存储。一次试验里 VLESS 和 Hysteria2 的延迟都在 200 毫秒中段。后来一次 Hysteria2 延迟测试超时。这次超时记成间歇的 UDP/QUIC 不稳定，不是证书钉失败，也不是这条链路已经不可用。叶子证书探测修复之后，不带 `--hysteria2-ca` 的默认 `mihomo-dual` 由本地夹具覆盖。这次成功导入用的是带叶子钉的 YAML。探测修复之后，没有再对一份全新的默认 `mihomo-dual` 文件做单独的实机重新导入。这句话停在 2026-12-06。2026-12-14 的空白机记录导入的是当时已经导出的原始文件，不是这份全新默认文件；见「2026-12-14 Windows 空白机模拟」。
 3. REALITY 的 VLESS 文本和二维码导入 v2rayN 后，延迟测试成功。FlClash 导入 REALITY 的 `mihomo-profile` 后，VLESS 延迟测试成功。官方 sing-box JSON 出现在 sing-box 1.14.3 的图形界面里。这次没有延迟或连通证据，也仍然没有官方的 Hysteria2 sing-box 导出。sing-box 1.14.3 仍有已知的 ML-KEM REALITY 限制。不要为了让它握手而削弱服务器 REALITY 或修改 `minClientVer`。这次界面观察不改写 2026-11-23 对 sing-box 1.14.4 的 `reality verification failed` 记录。
 4. 导出带上 `pinSHA256` 之后，v2rayN 导入了新的 URI 和新的二维码。「证书指纹 (SHA-256) 仅 Xray」已填上，「固定证书」显示已经设置证书。延迟测试大约 230 ms，不再是 -1。实际使用可用：选中这个 Hysteria2 节点时，一次 Cloudflare 测速完成。这些文件来自默认导出，没有用 `--hysteria2-ca` 改钉；当时 CLI 已经能探测到服务器上的叶子证书。
 5. v2rayN 在已有证书钉时，可能自己打开「跳过证书验证」/ allowInsecure。这是客户端互操作行为。Xray 这条路径仍然使用 `pinnedPeerCertSha256`，并不靠跳过校验。RouteQuay 仍然不在分享链接里写 `insecure`。界面上的 Fingerprint 下拉是 uTLS Client Hello 预设，不是证书哈希。留空是预期。
@@ -270,6 +271,32 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 
 **单格式 Hysteria2 `export --out` 对齐（PR #29 合并前）。** 对齐合并前，操作员机器上做了一次仅导出的实机复测，没有 `--apply`。已存在目录为 `exported`；尚不存在的路径写成文件，状态 `exported`；父目录不存在时为 `PRIVATE_STORAGE_UNAVAILABLE`；同字节再次导出为 `unchanged`。这次不另开客户端矩阵，也不把 2026-12-06 那次五种 REALITY 格式的已有目录复测改写成已经覆盖「路径还不存在」。这次对齐在 **v0.2.1**，不在 v0.2.0 Release 里。
 
+## 2026-12-14 Windows 空白机模拟（Asia/Shanghai）
+
+本节记录操作员用一台 Windows 11 虚拟机模拟真实用户在空白电脑上安装并使用 RouteQuay 的结果。虚拟机安装了 Node.js 和官方 RouteQuay 0.2.1。俄勒冈节点上已经有 Xray，所以这条虚拟机路径是接管已有节点，不是空机首装。本文不写广域网地址、局域网地址、网段、清单、UUID、密钥、指纹、分享链接载荷、SSH 错误里的主机地址，也不写操作员机器上的私有路径。SSH 别名略去。下文的本地监听是客户端自己的 HTTP 或 SOCKS 监听，不是 RouteQuay 的默认端口。
+
+**官方安装。** 虚拟机上的官方 RouteQuay 0.2.1 安装成功。官方数据根是干净的。PowerShell 执行策略是 Restricted，因此使用了 `npm.cmd` 和 `routequay.cmd`。
+
+**接管俄勒冈节点。** 俄勒冈节点被接管进这台虚拟机的官方数据根。`status`、`pull`、`export` 和再次 `export` 与预期相符。再次 `export` 为 `unchanged`。
+
+**2026-12-14 约 16:31（Asia/Shanghai）复核。** `status` 退出码 0，节点为 `managed`，SSH 已连接，服务 `active`，Xray 26.11.9，`diskMatchesRunning` 为 `true`。`pull` 退出码 0，结果为 `unchanged`，全部输出文件没有变化。原始 REALITY `mihomo-profile` 和原始双栈 profile 的哈希都没有变化。
+
+**基于副本的实验室检查。** 同一次模拟里，更早在编辑过的副本上做的便携 Mihomo 检查是基于副本的实验室检查，包括给临时副本加上 mixed 端口的做法。那些检查不是下面的 FlClash 文件导入结果。这次真实用户路径是按文件导入原始导出的 YAML。
+
+**2026-12-14 约 16:12（Asia/Shanghai），FlClash 0.9.5 便携版。** 以文件方式导入原始 REALITY `mihomo-profile`。隔离的 HTTP HEAD 和 SOCKS HEAD 发往 `https://www.gstatic.com/generate_204`，经过 FlClash 自己的本地 HTTP 监听和 SOCKS 监听。Windows curl 需要 `--ssl-no-revoke`。HTTP HEAD 约 1.57 秒返回最终 HTTP 204，SOCKS 约 1.29 秒返回最终 HTTP 204。
+
+**原始双栈 profile。** FlClash 以文件方式导入原始双栈文件 `dual.tcp-reality+udp-hysteria2.mihomo-profile.yaml`。选中 VLESS/REALITY 时，约 16:18（Asia/Shanghai），HTTP 约 1.46 秒返回最终 HTTP 204，SOCKS 约 1.16 秒返回最终 HTTP 204。选中 Hysteria2 时，约 16:19（Asia/Shanghai），HTTP 约 0.49 秒返回最终 HTTP 204，SOCKS 约 0.48 秒返回最终 HTTP 204。
+
+Hysteria2 这一选择的证据是操作员的手动切换、代理页上的勾选，以及上面两条最终 HTTP 204。请求列表里只出现截断后的 select 组名，没有叶子节点。这份列表既不能证明切换已经生效，也不能证明没有生效。不要把请求列表写成已经认出出站。
+
+FlClash 桌面端扫码仍然是已知失败。文件导入 `mihomo-profile` 或 `mihomo-dual` 仍是[使用后自检](CHECKLIST.zh-CN.md)里的路径。
+
+**东京的 Ubuntu 与 Debian。** 这两台没有在这台虚拟机上接管。SSH 超时，云防火墙也没有按当前出口配完整。记成未接管。这不是产品行为失败。完成俄勒冈这条空白机主路径不需要它们。Ubuntu 上的接管大体会重复这次俄勒冈接管和 REALITY 客户端成功。东京的 Debian 有两个客户端，以后单独核对 `CLIENT_SELECTION_REQUIRED` 是另一项，这次没有做。
+
+校园出口会变化，静态的云防火墙放行可能不再对上当前出口。RouteQuay 不更新云防火墙规则。操作员追加新的来源网段，不要先删掉已有放行。本文不写具体地址或网段。
+
+**这次没有做，留作以后的细节：** 虚拟机路径上的空机首装；`harden`、`add-client`、`inbound`、`hysteria2` 的 apply；更新与卸载；本机分组；在这台虚拟机上导入 v2rayN 或 sing-box；Debian 多客户端选择。不要把这些写成已经测过。
+
 ## 不能从当前结果推断的事项
 
 - 不代表对所有 Linux 版本或云服务商提供兼容保证。
@@ -278,14 +305,15 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 - 本地模拟通过不等于远端实机测试重新执行。v0.1.0 不新增实机记录。2026-11-28 的 Debian `add-client --apply` 不覆盖官方安装路径或 Ubuntu；Ubuntu 也没有这次的 `add-client --apply`。2026-11-30 的 Debian `harden --apply` 结果是 `partial` / `HARDEN_XRAY_PORT_NOT_LISTENING`，不写成 `hardened`。沙箱重启窗口仍是尚未单独证明的解释。2026-12-07 的 Ubuntu 测试节点 `harden --apply` 退出码 0，状态 `hardened`，`changed` 为 `true`，策略 `drop`，SSH 与 `status` 仍正常；它不把 2026-11-30 的 Debian 结果改写成 `hardened`。本机分组没有真实 SSH 记录。普通 `ping` 不是出口自检的结论。文档里的本地端口写成 `端口`，不是官方默认。
 - 2026-12-04 的 `inbound` 实机 SSH 只覆盖检出数据根上的 SNI 与握手目标计划、应用和恢复。它不覆盖官方安装路径、客户端握手、实机 `finish-inbound`、重启失败回滚或实机 TLS 预检失败。它也没有改监听端口，也不调用 `harden`。GitHub Actions 的 Linux check 不能代替这次 SSH。
 - 2026-12-05 的 `inbound --apply --port` 把已接管的 Debian 13 与 Ubuntu 24.04 测试节点上标签 `vpncp-reality` 的监听端口从 8443 改到 8444，并留在 8444。8444 不是空机 `setup --port` 的默认值，默认仍是 8443。这次不覆盖官方安装路径，也不覆盖重启失败回滚，也不重测 SNI 或握手目标。`inbound` 没有改云安全组或主机防火墙。Debian 上另一次授权的 `harden --apply` 只追加了这次新端口的主机防火墙放行，退出码 0，状态 `hardened`，没有删除已有的 8443 主机防火墙放行，云安全组不变。2026-11-30 那次 Debian `harden --apply` 仍是 `partial`，不要把两次写成同一次。Ubuntu 的 `harden --apply` 在这次记录里没有执行。本地夹具不能代替这次实机，这次实机也不能代替尚未发生的重启失败回滚。
-- 2026-12-06 的 Hysteria2 记录只覆盖一台新的空测试机、一次隔离自检和一次测速。它不证明所有线路、所有客户端版本或长期稳定。图形界面延迟成功只是旁证；-1 / 「跳过测试」和列表里出现节点都不是连通证明。FlClash 后来的 Hysteria2 延迟超时记成间歇 UDP/QUIC 不稳定，不记成证书钉失败，也不记成这条链路已经不可用。一次测速不是基准，也不证明 Hysteria2 或 UDP 总是更快。本仓库的云环境没有做这次 SSH、QUIC 或客户端导入。同日在 `ee1a07a` 上，REALITY 五种格式的 `export --out` 到已有新目录返回 `LOCAL_OR_REMOTE_OPERATION_FAILED`（退出码 4），默认路径导出是 `unchanged`。导入包用的是 apply 已写文件的字节副本，源文件未改。原因是单次导出把该目录当成文件去读。本地夹具已覆盖修复。同日稍后，同一台 Windows 操作员机器对同一台测试主机，用 `2fa278aa8df82648a60cf6d64ef3b8236d050b19` 复测：先建好目录再作为 `--out`。五种 REALITY 格式首次退出码 0、`exported`，同字节再次导出退出码 0、`unchanged`。`LOCAL_OR_REMOTE_OPERATION_FAILED` 没有再出现，`PRIVATE_ACL_UNAVAILABLE` 也没有出现。默认路径的 `v2rayn` 与 `sing-box` 仍是退出码 0、`unchanged`，哈希未变。内容不同的探测是 `OUTPUT_EXISTS`，退出码 2，`changed=false`。这次实机不覆盖其他客户端、其他平台，也不把 Hysteria2 的 `--out` 再测一遍。这句话只描述 2026-12-06 的这次复测。PR #29 合并前另有一次仅导出的单格式 Hysteria2 `--out` 对齐复测，见上文。这不推翻默认路径的 REALITY 导出，也不推翻 `e609e41` 上 `hysteria2` 与 `hysteria2-qr` 写到新目录的成功。默认 `mihomo-dual` 在探测修复后由夹具覆盖；FlClash 导入过带叶子钉的 YAML。修复之后没有再单独实机导入一份全新的默认 `mihomo-dual`。
+- 2026-12-06 的 Hysteria2 记录只覆盖一台新的空测试机、一次隔离自检和一次测速。它不证明所有线路、所有客户端版本或长期稳定。图形界面延迟成功只是旁证；-1 / 「跳过测试」和列表里出现节点都不是连通证明。FlClash 后来的 Hysteria2 延迟超时记成间歇 UDP/QUIC 不稳定，不记成证书钉失败，也不记成这条链路已经不可用。一次测速不是基准，也不证明 Hysteria2 或 UDP 总是更快。本仓库的云环境没有做这次 SSH、QUIC 或客户端导入。同日在 `ee1a07a` 上，REALITY 五种格式的 `export --out` 到已有新目录返回 `LOCAL_OR_REMOTE_OPERATION_FAILED`（退出码 4），默认路径导出是 `unchanged`。导入包用的是 apply 已写文件的字节副本，源文件未改。原因是单次导出把该目录当成文件去读。本地夹具已覆盖修复。同日稍后，同一台 Windows 操作员机器对同一台测试主机，用 `2fa278aa8df82648a60cf6d64ef3b8236d050b19` 复测：先建好目录再作为 `--out`。五种 REALITY 格式首次退出码 0、`exported`，同字节再次导出退出码 0、`unchanged`。`LOCAL_OR_REMOTE_OPERATION_FAILED` 没有再出现，`PRIVATE_ACL_UNAVAILABLE` 也没有出现。默认路径的 `v2rayn` 与 `sing-box` 仍是退出码 0、`unchanged`，哈希未变。内容不同的探测是 `OUTPUT_EXISTS`，退出码 2，`changed=false`。这次实机不覆盖其他客户端、其他平台，也不把 Hysteria2 的 `--out` 再测一遍。这句话只描述 2026-12-06 的这次复测。PR #29 合并前另有一次仅导出的单格式 Hysteria2 `--out` 对齐复测，见上文。这不推翻默认路径的 REALITY 导出，也不推翻 `e609e41` 上 `hysteria2` 与 `hysteria2-qr` 写到新目录的成功。默认 `mihomo-dual` 在探测修复后由夹具覆盖；FlClash 导入过带叶子钉的 YAML。修复之后没有再单独实机导入一份全新的默认 `mihomo-dual`。这句话停在 2026-12-06；2026-12-14 导入的是原始导出文件，见上文。
 - 已知范围，这次不另开工作：SSH 监听不止一个端口时，`harden` 可以返回 `HARDEN_SSH_PORT_MISMATCH`。仍然没有官方的 Hysteria2 sing-box 导出。Hysteria2 URI 仍保留非官方的 `alpn=h3`，供已经读取该参数的客户端使用；证书钉是官方的 `pinSHA256`。
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。
+- 2026-12-14 的 Windows 空白机模拟只覆盖官方 RouteQuay 0.2.1 在干净官方数据根上的安装，把已有 Xray 的俄勒冈节点接管进该数据根之后的 `status`、`pull`、`export` 与再次 `export`，以及 FlClash 0.9.5 便携版对原始导出文件的文件导入和隔离 HEAD。它不覆盖虚拟机路径上的空机首装，也不覆盖 `harden`、`add-client`、`inbound`、`hysteria2` 的 apply，更新、卸载、本机分组，或在这台虚拟机上导入 v2rayN 或 sing-box。东京的 Ubuntu 与 Debian 没有接管，不能写成产品失败，也不能写成已经核对 `CLIENT_SELECTION_REQUIRED`。校园出口变化使静态云防火墙放行可能不再匹配；RouteQuay 不更新这些规则，操作员追加来源网段，不要先删除已有放行。编辑过的副本上的便携 Mihomo 检查不能写成这次 FlClash 文件导入。请求列表里的截断 select 组名不能写成已经认出 Hysteria2 出站。
 
 ## Windows 安装器
 
-`npm run test:installer` 在临时目录检查精简运行包的安装、当前用户 PATH 垫片解析、更新和卸载。更新与卸载不得改动单独的用户数据目录。发布用的压缩包是 `npm run pack:runtime` 写出的 `dist/routequay-runtime-win.zip`。这些测试检查的是仓库里的安装逻辑，不是从 GitHub Release 下载后再装一次。测试不连接 SSH，不写注册表，也不安装 Node.js。PowerShell 入口由同一套 Node 安装逻辑执行；脚本本身在 Linux 检查里只做文本约束（确认后才改当前用户 PATH、不改系统级 PATH、不删除用户配置）。Windows ACL 仍由既有的私有路径助手负责，本项测试不把它记成已经在 Windows 上执行。2026-11-24 的 Windows 操作员核对另记正式更新命令在未加 `-ConfirmPath`、且当前用户 PATH 已含程序目录时输出 `pathUpdated` 为 `false`，并保留用户配置。那次核对不是本项 Linux 安装器测试。
+`npm run test:installer` 在临时目录检查精简运行包的安装、当前用户 PATH 垫片解析、更新和卸载。更新与卸载不得改动单独的用户数据目录。发布用的压缩包是 `npm run pack:runtime` 写出的 `dist/routequay-runtime-win.zip`。这些测试检查的是仓库里的安装逻辑，不是从 GitHub Release 下载后再装一次。测试不连接 SSH，不写注册表，也不安装 Node.js。PowerShell 入口由同一套 Node 安装逻辑执行；脚本本身在 Linux 检查里只做文本约束（确认后才改当前用户 PATH、不改系统级 PATH、不删除用户配置）。Windows ACL 仍由既有的私有路径助手负责，本项测试不把它记成已经在 Windows 上执行。2026-11-24 的 Windows 操作员核对另记正式更新命令在未加 `-ConfirmPath`、且当前用户 PATH 已含程序目录时输出 `pathUpdated` 为 `false`，并保留用户配置。那次核对不是本项 Linux 安装器测试。2026-12-14 的 Windows 11 虚拟机另行完成了官方 RouteQuay 0.2.1 安装，见上文「2026-12-14 Windows 空白机模拟」。那次也不是本项 Linux 安装器测试，并且没有在该虚拟机上执行更新或卸载。
 
 `npm ci` 在 Windows 上不能直接 `spawn` / `spawnSync` 一个 `.cmd` 或 `.bat`。Node.js 在没有 `shell` 时会返回 `EINVAL`；Volta 这类 `npm.cmd` 会走到这条路径。安装器改为通过 `cmd.exe /d /s /c` 运行 `npm.cmd` 和固定的 `ci` 参数。失败结果除 `NPM_CI_FAILED` 外还带删减后的 `reason`。测试断言这条调用形状，并用临时目录里的假 `npm` 走一遍不带 `--skip-npm` 的安装。Linux 检查不执行 PowerShell，也不执行真实 `.cmd`，也不碰真实用户配置目录。
 

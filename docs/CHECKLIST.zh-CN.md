@@ -37,7 +37,7 @@ SOCKS 使用 `socks5h://127.0.0.1:端口`。其他平台的 curl 若不认识 `-
 
 FlClash 桌面端扫码是已知失败：桌面扫描插件没有实现图像分析，失败发生在解析 URL 之前。请用 YAML 文件导入。`mihomo-provider` 是节点列表，不是完整的 FlClash 配置。配置文件用 `mihomo-profile` 或 `mihomo-dual`。
 
-2026-12-06 的记录在[测试说明](TESTING.zh-CN.md)。这一页不重复那次测速样本。
+2026-12-06 的记录在[测试说明](TESTING.zh-CN.md)。这一页不重复那次测速样本。2026-12-14（Asia/Shanghai）的 Windows 空白机记录，包括 FlClash 0.9.5 便携版的文件导入和隔离 HTTP/SOCKS 的 204，也在[测试说明](TESTING.zh-CN.md)。
 
 ## allowCidrs
 

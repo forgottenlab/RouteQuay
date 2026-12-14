@@ -37,7 +37,7 @@ For a private-CA or self-signed leaf, the share link should carry the official `
 
 FlClash desktop QR import is a known failure: the desktop scanner plugin does not implement image analysis, and the failure happens before URL parse. Import a YAML file. `mihomo-provider` is a node list, not a full FlClash profile. Use `mihomo-profile` or `mihomo-dual`.
 
-The 2026-12-06 record is in the [testing notes](TESTING.zh-CN.md). This page does not repeat the speed sample.
+The 2026-12-06 record is in the [testing notes](TESTING.zh-CN.md). This page does not repeat the speed sample. The 2026-12-14 (Asia/Shanghai) Windows blank-computer record, including FlClash 0.9.5 portable file import and the isolated HTTP/SOCKS 204 checks, is in the [testing notes](TESTING.zh-CN.md).
 
 ## allowCidrs
 
