@@ -64,6 +64,7 @@ export type MigrateView = {
   members: MigrateMemberView[];
   conflicts: string[];
   nodeStateConflicts: string[];
+  sshReferencesRewritten?: number;
   omitted?: { path: string; reason: 'in-progress-journal' | 'lock' | 'temporary' }[];
   omittedUnlisted?: number;
   code?: string;
@@ -653,28 +654,150 @@ function containedDestination(root: string, relative: string): string {
   return destination;
 }
 
-type Planned = { payload: Payload; action: MigrateAction; destination: string };
+const sshPathKeywords = new Set(['identityfile', 'userknownhostsfile', 'certificatefile']);
+
+function sshPathBasename(value: string): string {
+  let text = value.trim();
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1);
+  text = text.replace(/\\/g, '/');
+  while (text.length > 1 && text.endsWith('/')) text = text.slice(0, -1);
+  const slash = text.lastIndexOf('/');
+  const name = slash >= 0 ? text.slice(slash + 1) : text;
+  return sshNamePattern.test(name) ? name : '';
+}
+
+function destinationSshPath(sshDirectory: string, name: string): string {
+  const destination = join(resolve(sshDirectory), name);
+  if (destination.length > 240 || destination.startsWith('-') || /[\u0000-\u001f]/.test(destination) || destination.includes('://')
+      || basename(destination) !== name) {
+    throw new AdoptionError('MIGRATE_PATH_UNSAFE');
+  }
+  return destination;
+}
+
+function retargetSshReference(value: string, names: Set<string>, sshDirectory: string): string {
+  const name = sshPathBasename(value);
+  if (!name || !names.has(name)) return value;
+  return destinationSshPath(sshDirectory, name);
+}
+
+function rewriteOperatorConfig(body: Buffer, names: Set<string>, sshDirectory: string): { body: Buffer; rewrites: number } {
+  if (!names.size) return { body, rewrites: 0 };
+  const text = body.toString('utf8');
+  let parsed: Record<string, unknown>;
+  try { parsed = JSON.parse(text) as Record<string, unknown>; }
+  catch { throw new AdoptionError('OPERATOR_CONFIG_INVALID'); }
+  validateOperatorConfig(parsed);
+  let rewrites = 0;
+  const ssh = parsed.ssh;
+  if (ssh && typeof ssh === 'object' && !Array.isArray(ssh)) {
+    const record = ssh as Record<string, unknown>;
+    for (const key of ['configPath', 'knownHostsPath']) {
+      if (typeof record[key] !== 'string') continue;
+      const next = retargetSshReference(record[key], names, sshDirectory);
+      if (next === record[key]) continue;
+      record[key] = next;
+      rewrites += 1;
+    }
+  }
+  if (Array.isArray(parsed.nodes)) {
+    for (const node of parsed.nodes) {
+      if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
+      const record = node as Record<string, unknown>;
+      if (typeof record.identityFile !== 'string') continue;
+      const next = retargetSshReference(record.identityFile, names, sshDirectory);
+      if (next === record.identityFile) continue;
+      record.identityFile = next;
+      rewrites += 1;
+    }
+  }
+  if (!rewrites) return { body, rewrites: 0 };
+  const rendered = `${JSON.stringify(parsed)}${text.endsWith('\n') ? '\n' : ''}`;
+  validateOperatorConfig(JSON.parse(rendered));
+  return { body: Buffer.from(rendered), rewrites };
+}
+
+function takeSshToken(rest: string): { value: string; suffix: string } | null {
+  if (rest.startsWith('"')) {
+    let end = 1;
+    while (end < rest.length) {
+      if (rest[end] === '"' && rest[end - 1] !== '\\') {
+        return { value: rest.slice(0, end + 1), suffix: rest.slice(end + 1) };
+      }
+      end += 1;
+    }
+    return null;
+  }
+  let end = 0;
+  while (end < rest.length && rest[end] !== ' ' && rest[end] !== '\t' && rest[end] !== '#') end += 1;
+  if (!end) return null;
+  return { value: rest.slice(0, end), suffix: rest.slice(end) };
+}
+
+function quoteSshToken(value: string): string {
+  if (/[\s"#]/.test(value)) return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return value;
+}
+
+function rewriteSshConfig(body: Buffer, names: Set<string>, sshDirectory: string): { body: Buffer; rewrites: number } {
+  if (!names.size) return { body, rewrites: 0 };
+  const text = body.toString('utf8');
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  let rewrites = 0;
+  const lines = text.split(/\r?\n/).map(line => {
+    const match = /^(\s*)([A-Za-z][A-Za-z0-9]*)([ \t]*=[ \t]*|[ \t]+)(.*)$/.exec(line);
+    if (!match || !sshPathKeywords.has(match[2]!.toLowerCase())) return line;
+    const token = takeSshToken(match[4]!);
+    if (!token) return line;
+    const name = sshPathBasename(token.value);
+    if (!name || !names.has(name)) return line;
+    const rendered = quoteSshToken(destinationSshPath(sshDirectory, name));
+    if (rendered === token.value) return line;
+    rewrites += 1;
+    return `${match[1]}${match[2]}${match[3]}${rendered}${token.suffix}`;
+  });
+  if (!rewrites) return { body, rewrites: 0 };
+  return { body: Buffer.from(lines.join(newline)), rewrites };
+}
+
+function importedSshNames(payloads: Payload[], includeSsh: boolean): Set<string> {
+  if (!includeSsh) return new Set();
+  return new Set(payloads.filter(payload => payload.kind === 'ssh-client').map(payload => basename(payload.path)));
+}
+
+function bytesForImport(payload: Payload, names: Set<string>, sshDirectory: string): { body: Buffer; rewrites: number } {
+  if (payload.kind === 'operator-config') return rewriteOperatorConfig(payload.body, names, sshDirectory);
+  if (payload.kind === 'ssh-client' && payload.role === 'ssh-config') return rewriteSshConfig(payload.body, names, sshDirectory);
+  return { body: payload.body, rewrites: 0 };
+}
+
+type Planned = { payload: Payload; written: Buffer; rewrites: number; action: MigrateAction; destination: string };
 
 function planMembers(payloads: Payload[], input: {
   dataRoot: string; operatorConfigPath: string; sshDirectory: string; includeSsh: boolean;
 }): Planned[] {
+  const names = importedSshNames(payloads, input.includeSsh);
   return payloads.map(payload => {
     if (payload.kind === 'ssh-client' && !input.includeSsh) {
-      return { payload, action: 'skip' as const, destination: '' };
+      return { payload, written: payload.body, rewrites: 0, action: 'skip' as const, destination: '' };
     }
+    const prepared = bytesForImport(payload, names, input.sshDirectory);
     const destination = payload.kind === 'operator-config' ? resolve(input.operatorConfigPath)
-      : payload.kind === 'ssh-client' ? join(input.sshDirectory, basename(payload.path))
+      : payload.kind === 'ssh-client' ? join(resolve(input.sshDirectory), basename(payload.path))
         : containedDestination(input.dataRoot, payload.path);
     let current;
     try { current = lstatSync(destination); }
     catch (error) {
-      if (missing(error)) return { payload, action: 'create' as const, destination };
+      if (missing(error)) return { payload, written: prepared.body, rewrites: prepared.rewrites, action: 'create' as const, destination };
       throw new AdoptionError('PRIVATE_STORAGE_UNAVAILABLE', 4);
     }
     if (current.isSymbolicLink() || !current.isFile()) throw new AdoptionError('PRIVATE_PATH_UNSAFE');
-    if (current.size !== payload.body.length) return { payload, action: 'conflict' as const, destination };
+    if (current.size !== prepared.body.length) {
+      return { payload, written: prepared.body, rewrites: prepared.rewrites, action: 'conflict' as const, destination };
+    }
     const existing = readFileSync(destination);
-    return { payload, action: existing.equals(payload.body) ? 'unchanged' as const : 'conflict' as const, destination };
+    const action = existing.equals(prepared.body) ? 'unchanged' as const : 'conflict' as const;
+    return { payload, written: prepared.body, rewrites: prepared.rewrites, action, destination };
   });
 }
 
@@ -753,6 +876,7 @@ export function importMigration(input: {
     ...viewBase('migrate-import', nodes), archive: resolve(input.archivePath),
     includesOperatorConfig: opened.manifest.includesOperatorConfig, includesSshClientFiles: opened.manifest.includesSshClientFiles,
     sshClientFiles: sshStatus(opened.payloads, includeSsh, false),
+    sshReferencesRewritten: planned.reduce((sum, item) => sum + item.rewrites, 0),
     members: [
       { path: MANIFEST_PATH, bytes: opened.manifestBytes, kind: 'manifest' },
       ...visible.map(item => memberView(item.payload, item.action))
@@ -772,14 +896,14 @@ export function importMigration(input: {
   let changed = false;
   const configWrite = writes.find(item => item.payload.kind === 'operator-config');
   if (configWrite && configWrite.action !== 'unchanged') {
-    writePrivateBytes(configWrite.destination, configWrite.payload.body);
+    writePrivateBytes(configWrite.destination, configWrite.written);
     changed = true;
   } else if (configWrite) tightenPrivateFile(configWrite.destination);
   for (const item of writes.filter(entry => entry.payload.kind === 'ssh-client')) {
     const name = basename(item.payload.path);
     if (item.action === 'unchanged') tightenPrivateFile(item.destination);
     else {
-      writeOwnedPrivateBytes(input.sshDirectory, name, item.payload.body);
+      writeOwnedPrivateBytes(input.sshDirectory, name, item.written);
       changed = true;
     }
   }
@@ -793,7 +917,7 @@ export function importMigration(input: {
       for (const item of writes.filter(entry => entry.payload.nodeId === nodeId)) {
         if (item.action === 'unchanged') tightenPrivateFile(item.destination);
         else {
-          writePrivateBytes(item.destination, item.payload.body);
+          writePrivateBytes(item.destination, item.written);
           changed = true;
         }
       }

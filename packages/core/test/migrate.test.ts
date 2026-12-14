@@ -266,16 +266,149 @@ test('path traversal, links, and unexpected members are rejected before any writ
   assert.throws(() => inspectMigration(join(box.root, 'zip.bin')), (error: unknown) => error instanceof AdoptionError && error.code === 'MIGRATE_ARCHIVE_INVALID');
 });
 
+test('imported ssh paths point at the destination only when those files are imported', () => {
+  const box = workspace();
+  const oldDir = join(box.root, 'old-profile-marker');
+  mkdirSync(oldDir, { recursive: true });
+  const stored = `${JSON.stringify({
+    schemaVersion: 'routequay-operator-config-v1',
+    dataDir: '~/.routequay',
+    ssh: { configPath: join(oldDir, 'fixture-ssh-config'), knownHostsPath: join(oldDir, 'fixture-known-hosts') },
+    nodes: [
+      { id: 'example-node', sshAlias: 'example-node', host: 'vpn.example.invalid', user: 'example-user', port: 22,
+        identityFile: join(oldDir, 'fixture-key'), authMethod: 'ssh-key' },
+      { id: 'other-node', identityFile: join(oldDir, 'unpacked-key'), authMethod: 'ssh-key' }
+    ]
+  })}\n`;
+  writeFileSync(box.config, stored);
+  seed(box.source);
+  const sshConfig = [
+    'Host example-node',
+    '  HostName vpn.example.invalid',
+    '  IdentityFile /old-profile-marker/fixture-key',
+    '  IdentityFile "C:/old-profile-marker/fixture-key"',
+    '  IdentityFile ~/old-profile-marker/fixture-key',
+    '  IdentityFile unpacked-key',
+    '  UserKnownHostsFile /old-profile-marker/fixture-known-hosts',
+    '  CertificateFile /old-profile-marker/fixture-cert',
+    '  Include /old-profile-marker/fixture-ssh-config',
+    '# IdentityFile /old-profile-marker/fixture-key'
+  ].join('\n') + '\n';
+  const knownHosts = 'vpn.example.invalid ssh-ed25519 AAAA-fixture\n';
+  const cert = 'fixture-cert-marker\n';
+  writeFileSync(join(oldDir, 'fixture-key'), pem, { mode: 0o600 });
+  writeFileSync(join(oldDir, 'fixture-ssh-config'), sshConfig);
+  writeFileSync(join(oldDir, 'fixture-known-hosts'), knownHosts);
+  writeFileSync(join(oldDir, 'fixture-cert'), cert);
+  const packed = packMigration({
+    dataRoot: box.source, operatorConfigPath: box.config, includeSsh: true,
+    sshFiles: ['fixture-key', 'fixture-ssh-config', 'fixture-known-hosts', 'fixture-cert'].map(name => join(oldDir, name)),
+    outputPath: join(box.root, 'with-paths.tar.gz')
+  });
+  const sshDir = join(box.home, '.ssh');
+  const kept = join(box.root, 'kept-config.json');
+  const plain = importMigration({
+    archivePath: packed.archive!, dataRoot: box.dest, operatorConfigPath: kept, sshDirectory: sshDir, apply: true
+  });
+  assert.equal(plain.sshReferencesRewritten, 0);
+  assert.equal(plain.sshClientFiles, 'skipped');
+  assert.equal(readFileSync(kept, 'utf8'), stored);
+  assert.equal(existsSync(sshDir), false);
+  const plannedRoot = join(box.root, 'planned');
+  mkdirSync(plannedRoot);
+  const plannedConfig = join(box.root, 'planned-config.json');
+  const planned = importMigration({
+    archivePath: packed.archive!, dataRoot: plannedRoot, operatorConfigPath: plannedConfig, sshDirectory: sshDir,
+    includeSsh: true, apply: false
+  });
+  assert.equal(planned.status, 'planned');
+  assert.equal(planned.sshReferencesRewritten, 8);
+  assert.equal(existsSync(plannedConfig), false);
+  assert.equal(existsSync(sshDir), false);
+  const blockedRoot = join(box.root, 'blocked');
+  const blockedNode = join(blockedRoot, 'local', 'private', 'cli-nodes', 'example-node');
+  mkdirSync(blockedNode, { recursive: true });
+  writeFileSync(join(blockedNode, 'state.local.json'), state('example-node', 'cd'));
+  const blockedConfig = join(box.root, 'blocked-config.json');
+  const blocked = importMigration({
+    archivePath: packed.archive!, dataRoot: blockedRoot, operatorConfigPath: blockedConfig, sshDirectory: sshDir,
+    includeSsh: true, apply: true
+  });
+  assert.equal(blocked.status, 'refused');
+  assert.equal(blocked.code, 'MIGRATE_REPLACE_REQUIRED');
+  assert.equal(existsSync(blockedConfig), false);
+  assert.equal(existsSync(join(sshDir, 'fixture-key')), false);
+  const created = join(box.root, 'created-config.json');
+  const imported = importMigration({
+    archivePath: packed.archive!, dataRoot: plannedRoot, operatorConfigPath: created, sshDirectory: sshDir,
+    includeSsh: true, apply: true
+  });
+  assert.equal(imported.status, 'imported');
+  assert.equal(imported.sshReferencesRewritten, 8);
+  assert.equal(imported.sshClientFiles, 'imported');
+  const quiet = JSON.stringify(imported);
+  assert.equal(quiet.includes('old-profile-marker'), false);
+  assert.equal(quiet.includes('not-real-test-key'), false);
+  assert.equal(quiet.includes('AAAA-fixture'), false);
+  assert.equal(quiet.includes('fixture-cert-marker'), false);
+  assert.equal(imported.rawSecretValuesEmitted, false);
+  assert.equal(imported.remoteContact, false);
+  const config = JSON.parse(readFileSync(created, 'utf8')) as {
+    dataDir: string; ssh: { configPath: string; knownHostsPath: string };
+    nodes: { identityFile: string; host?: string }[];
+  };
+  assert.equal(config.dataDir, '~/.routequay');
+  assert.equal(config.nodes[0]?.host, 'vpn.example.invalid');
+  assert.equal(config.ssh.configPath, join(sshDir, 'fixture-ssh-config'));
+  assert.equal(config.ssh.knownHostsPath, join(sshDir, 'fixture-known-hosts'));
+  assert.equal(config.nodes[0]?.identityFile, join(sshDir, 'fixture-key'));
+  assert.equal(config.nodes[1]?.identityFile, join(oldDir, 'unpacked-key'));
+  assert.equal(readFileSync(join(sshDir, 'fixture-key'), 'utf8'), pem);
+  assert.equal(readFileSync(join(sshDir, 'fixture-known-hosts'), 'utf8'), knownHosts);
+  assert.equal(readFileSync(join(sshDir, 'fixture-cert'), 'utf8'), cert);
+  const rewritten = readFileSync(join(sshDir, 'fixture-ssh-config'), 'utf8');
+  assert.equal(rewritten.includes('Host example-node'), true);
+  assert.equal(rewritten.includes('IdentityFile unpacked-key'), true);
+  assert.equal(rewritten.includes('Include /old-profile-marker/fixture-ssh-config'), true);
+  assert.equal(rewritten.includes('# IdentityFile /old-profile-marker/fixture-key'), true);
+  for (const line of rewritten.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('#') || trimmed.startsWith('Include ')) continue;
+    assert.equal(line.includes('old-profile-marker'), false, line);
+  }
+  assert.equal(rewritten.includes(`IdentityFile ${join(sshDir, 'fixture-key')}`), true);
+  assert.equal(rewritten.includes(`UserKnownHostsFile ${join(sshDir, 'fixture-known-hosts')}`), true);
+  assert.equal(rewritten.includes(`CertificateFile ${join(sshDir, 'fixture-cert')}`), true);
+  const createdText = readFileSync(created, 'utf8');
+  const again = importMigration({
+    archivePath: packed.archive!, dataRoot: plannedRoot, operatorConfigPath: created, sshDirectory: sshDir,
+    includeSsh: true, apply: true
+  });
+  assert.equal(again.status, 'unchanged');
+  assert.equal(again.changed, false);
+  assert.equal(readFileSync(created, 'utf8'), createdText);
+  assert.equal(readFileSync(join(sshDir, 'fixture-ssh-config'), 'utf8'), rewritten);
+});
+
 test('a symlink in the source is refused and an empty root writes no archive', () => {
   const box = workspace();
   writeFileSync(box.config, operatorConfig());
   const node = join(box.source, 'local', 'private', 'cli-nodes', 'example-node');
   mkdirSync(node, { recursive: true });
   writeFileSync(join(box.root, 'elsewhere.json'), state());
-  symlinkSync(join(box.root, 'elsewhere.json'), join(node, 'state.local.json'));
-  assert.throws(() => packMigration({ dataRoot: box.source, operatorConfigPath: box.config }),
-    (error: unknown) => error instanceof AdoptionError && error.code === 'PRIVATE_PATH_UNSAFE');
-  assert.equal(existsSync(join(box.source, 'local', 'private', 'migrate', 'routequay-state.tar.gz')), false);
+  let linked = false;
+  try {
+    symlinkSync(join(box.root, 'elsewhere.json'), join(node, 'state.local.json'));
+    linked = true;
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+    if (code !== 'EPERM' && code !== 'EACCES') throw error;
+  }
+  if (linked) {
+    assert.throws(() => packMigration({ dataRoot: box.source, operatorConfigPath: box.config }),
+      (error: unknown) => error instanceof AdoptionError && error.code === 'PRIVATE_PATH_UNSAFE');
+    assert.equal(existsSync(join(box.source, 'local', 'private', 'migrate', 'routequay-state.tar.gz')), false);
+  }
   const empty = join(box.root, 'empty');
   mkdirSync(empty);
   assert.throws(() => packMigration({ dataRoot: empty, operatorConfigPath: join(box.root, 'missing-config.json') }),

@@ -53,6 +53,8 @@ test('help describes local migration and does not print a share link or a key', 
   assert.equal(help.includes('migrate inspect'), true);
   assert.equal(help.includes('migrate import'), true);
   assert.equal(help.includes('--include-ssh'), true);
+  assert.equal(help.includes('基本名'), true);
+  assert.equal(help.includes('不改写文件内容'), false);
   assert.equal(help.includes('--replace'), true);
   assert.equal(help.includes('不会自动迁移'), true);
   assert.equal(help.includes('vless://'), false);

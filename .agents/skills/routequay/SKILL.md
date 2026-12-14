@@ -130,7 +130,7 @@ Mihomo 的 Hysteria2 出站用 `fingerprint` 固定证书。`skip-cert-verify` �
 
 不连接节点，不改远端，不上传归档，不生成订阅地址。安装、更新和卸载不会自动迁移。
 
-默认打包不包含 SSH 客户端文件。需要时同时给出 `--include-ssh` 和 `--ssh-file`。导入这些文件还要再次给出 `--include-ssh`。终端不打印文件内容。
+默认打包不包含 SSH 客户端文件。需要时同时给出 `--include-ssh` 和 `--ssh-file`。导入这些文件还要再次给出 `--include-ssh`。终端不打印文件内容。没有再次给出这个参数时，不改写已有路径。给出之后，只有基本名与已导入文件相同的路径会改到本次写入的文件，其它内容保持原样。
 
 `migrate import --plan` 不写文件。非交互或 `--json` 没有 `--apply` 时返回 `MIGRATE_APPROVAL_REQUIRED`。已有不同内容默认不覆盖，整次导入不会写入；替换要显式 `--replace`。不要同时传入 `--plan` 和 `--apply`。
 

@@ -54,7 +54,7 @@ init-config 在用户数据目录创建 config.json。文件已存在时拒绝�
 migrate 只在本机打包、查看或导入已有本地状态。不连接节点，不修改远端 Xray、防火墙或云安全组，不上传归档，也不生成订阅地址。安装、更新和卸载不会调用它，两处数据根也不会自动迁移。
 pack 写入私有 .tar.gz。省略 --out 时，文件是当前数据根下的 local/private/migrate/routequay-state.tar.gz。该文件已存在时拒绝覆盖。--out 若已是目录，则在该目录写入同名文件，且不新建这个目录。
 归档包含这条命令正在读取的操作员配置（文件不存在则没有这一项），以及当前数据根里允许的节点状态、客户端元数据、分组、现行导出、证书指纹和快照。进行中的客户端、入站、Hysteria2 和安装 journal，以及锁、临时文件，都不打进包。
-默认不包含 SSH 客户端文件。SSH 客户端配置、known_hosts 和私钥仍要单独准备，除非同时使用 --include-ssh 和 --ssh-file。--ssh-file 可重复，只接受普通文件，不接受符号链接。导入这些文件必须再次给出 --include-ssh，并且按文件名写入当前用户的 .ssh 目录。不生成密钥，不改写文件内容，不打印文件内容。未加 --include-ssh 的导入会跳过这些成员。
+默认不包含 SSH 客户端文件。SSH 客户端配置、known_hosts 和私钥仍要单独准备，除非同时使用 --include-ssh 和 --ssh-file。--ssh-file 可重复，只接受普通文件，不接受符号链接。导入这些文件必须再次给出 --include-ssh，并且按文件名写入当前用户的 .ssh 目录。不生成密钥，不打印文件内容。未再次给出 --include-ssh 时不改写路径，并跳过这些成员。给出之后，操作员配置里的 identityFile、ssh.configPath、knownHostsPath，以及导入的 SSH 配置中 IdentityFile、UserKnownHostsFile、CertificateFile 的取值，只有基本名与已导入文件相同才会改到本次写入的文件。其它内容，包括 Include，保持原样。
 inspect 只列出相对路径、字节数和种类。
 import 把节点文件写入当前数据根，把操作员配置写回这条命令使用的配置路径。--plan 不写文件。--plan 与 --apply 不能同时使用。非交互或 --json 必须带 --apply。已有内容不同的文件，包括节点状态，默认整次导入都不写入；确认替换时加 --replace。内容相同则保留并重新收紧权限。
 setup 接管已有实例；干净 Debian 13 / Ubuntu 24.04 LTS 可安装固定 Xray 26.11.9。
@@ -433,6 +433,9 @@ function renderMigrate(result: MigrateView): string {
     const action = member.action ? ` · ${member.action}` : '';
     const key = member.containsPrivateKey ? ' · 含私钥材料' : '';
     lines.push(`${member.path} · ${member.kind} · ${member.bytes}${action}${key}`);
+  }
+  if (typeof result.sshReferencesRewritten === 'number' && result.sshReferencesRewritten > 0) {
+    lines.push(`SSH 路径改写 ${result.sshReferencesRewritten}`);
   }
   if (result.conflicts.length) lines.push(`冲突 ${result.conflicts.join(', ')}`);
   if (result.nodeStateConflicts.length) lines.push(`节点状态冲突 ${result.nodeStateConflicts.join(', ')}`);
