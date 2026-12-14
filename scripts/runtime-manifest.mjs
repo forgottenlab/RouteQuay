@@ -9,6 +9,7 @@ export const runtimeFiles = [
   'apps/cli/src/vpncp.ts',
   'packages/core/src/install-layout.ts',
   'packages/core/src/operator-config.ts',
+  'packages/core/src/migrate.ts',
   'packages/core/src/xray-adoption.ts',
   'packages/core/src/xray-client.ts',
   'packages/core/src/xray-inbound.ts',

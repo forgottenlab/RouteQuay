@@ -296,6 +296,56 @@ export function privateWrite(path: string, data: string, replace = false): void 
     }
   } finally { if (existsSync(temporary)) unlinkSync(temporary); }
 }
+// Creates or replaces a private file and tightens it. Parent directories are tightened too.
+export function writePrivateBytes(path: string, data: string | Buffer): void {
+  privateDirectory(dirname(path));
+  assertNoLinks(path);
+  if (!existsSync(path)) {
+    exclusiveExport(path, data);
+    return;
+  }
+  const current = lstatSync(path);
+  if (current.isSymbolicLink() || !current.isFile()) fail('PRIVATE_PATH_UNSAFE');
+  replacePrivateFile(path, data);
+}
+// Writes one file into a directory. An existing directory is not re-permissioned.
+// A missing directory is created as a private directory. The file name is a single segment.
+export function writeOwnedPrivateBytes(directory: string, name: string, data: string | Buffer): void {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) fail('PRIVATE_PATH_UNSAFE');
+  assertNoLinks(directory);
+  if (!existsSync(directory)) privateDirectory(directory);
+  else {
+    const current = lstatSync(directory);
+    if (current.isSymbolicLink() || !current.isDirectory()) fail('PRIVATE_PATH_UNSAFE');
+  }
+  writeLoosePrivateBytes(join(directory, name), data);
+}
+function writeLoosePrivateBytes(path: string, data: string | Buffer): void {
+  assertNoLinks(path);
+  if (!existsSync(path)) {
+    exclusiveExport(path, data);
+    return;
+  }
+  const current = lstatSync(path);
+  if (current.isSymbolicLink() || !current.isFile()) fail('PRIVATE_PATH_UNSAFE');
+  replacePrivateFile(path, data);
+}
+export function tightenPrivateFile(path: string): void {
+  assertNoLinks(path);
+  const current = lstatSync(path);
+  if (current.isSymbolicLink() || !current.isFile()) fail('PRIVATE_PATH_UNSAFE');
+  protectPrivatePath(path, false);
+}
+// New file only. The parent directory must already exist and is left unchanged.
+export function writeNewPrivateFile(path: string, data: string | Buffer): void {
+  assertNoLinks(path);
+  if (existsSync(path)) fail('OUTPUT_EXISTS');
+  let parent;
+  try { parent = lstatSync(dirname(path)); }
+  catch { storageFailure('directory-open'); }
+  if (parent.isSymbolicLink() || !parent.isDirectory()) fail('PRIVATE_PATH_UNSAFE');
+  exclusiveExport(path, data);
+}
 type State = { schemaVersion: string; nodeId: string; target: SshTarget; hash: string; probe: Probe };
 export type AdoptionOptions = { command: 'setup' | 'status' | 'export' | 'endpoint' | 'pull' | 'add-client' | 'inbound'; nodeId: string; ssh?: string;
   expectedHost?: string; plan?: boolean; apply?: boolean; json?: boolean; out?: string; client?: string; group?: string; to?: string; dataDir?: string;

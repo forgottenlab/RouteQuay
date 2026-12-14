@@ -43,6 +43,8 @@ FlClash 桌面端扫码是已知失败：桌面扫描插件没有实现图像分
 
 即使运行的是检出目录里的 CLI，`allowCidrs` 也从正式操作员配置读取。未设置 `ROUTEQUAY_CONFIG` 时，Windows 上是 `%USERPROFILE%\.routequay\config.json`，其他系统是 `~/.routequay/config.json`。它不在检出目录的 `local/private`。
 
+两处数据根在安装、更新和卸载时仍然不会迁移。显式的本机打包和导入是 `routequay migrate`。默认归档不包含 SSH 客户端文件。这些文件仍是单独前提，除非打包时同时给出 `--include-ssh` 和 `--ssh-file`，并且导入时再次给出 `--include-ssh`。导入会把点名的文件写进用户的 `.ssh` 目录，并且不打印内容。RouteQuay 仍然不生成 SSH 密钥。
+
 该字段与 `ssh`、`dataDir`、`nodes` 同级，形状是 `"allowCidrs": []`。有网段时，每一项是带前缀的 CIDR 字符串。它不是对象，也不是裸 IP，并且不能写进 `ssh`。一份列表最多 16 条。节点对象里若另有同名数组，会与根级列表合并；合并后超过 16 条时，代码是 `HARDEN_CIDR_INVALID`。两台服务器共用同一个操作员出口时，写这一份根级列表。
 
 列表里的地址是主机防火墙要放行的来源网络，也就是操作员当前的 SSH 或客户端出口。VPS 的目的地址写在端点里，不写进 `allowCidrs`。经过 NAT 或 TUN 之后，服务器看到的是公网出口，不是局域网地址，除非服务器确实看到的就是那个地址。多条 CIDR 用来覆盖 TUN 与直连，或不止一个出口。

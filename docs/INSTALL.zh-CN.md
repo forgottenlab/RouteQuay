@@ -34,7 +34,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -
 
 程序目录里有安装标记 `routequay-install.json` 时，这是已安装副本。它的数据根默认是 `%USERPROFILE%\.routequay\`，不放在程序目录里。`--data-dir` 只覆盖这一次命令，`ROUTEQUAY_DATA_DIR` 次之。用户配置里的 `dataDir` 只对这种已安装副本生效，模板值是 `~/.routequay`。
 
-没有安装标记的检出目录使用仓库根作为数据根，节点状态在仓库的 `local\private`。两处数据根各自保留，没有自动迁移。在检出目录里创建的节点状态，已安装的 `routequay` 看不到。要使用那些状态，在安装数据根里安装或接管该节点，或让 `--data-dir` 指向检出目录。`--data-dir` 是包含 `local\private` 的数据根，不是 `local\private` 本身。没有安装标记时，`config.json` 里的 `dataDir` 不会把检出目录的数据根改到用户主目录。
+没有安装标记的检出目录使用仓库根作为数据根，节点状态在仓库的 `local\private`。两处数据根各自保留。安装、更新和卸载都不会把一处迁到另一处。在检出目录里创建的节点状态，已安装的 `routequay` 看不到。`--data-dir` 是包含 `local\private` 的数据根，不是 `local\private` 本身。没有安装标记时，`config.json` 里的 `dataDir` 不会把检出目录的数据根改到用户主目录。
+
+`routequay migrate` 是显式的本机打包和导入。安装、更新和卸载不会调用它，它也不连接节点。`migrate pack` 写入私有 `.tar.gz`。省略 `--out` 时，文件在当前数据根的 `local\private\migrate\routequay-state.tar.gz`。归档已经存在时保持原文件，命令返回 `OUTPUT_EXISTS`。归档包含这条命令正在读取的操作员配置（文件不存在则没有这一项），以及当前数据根里允许的节点文件：`state.local.json`、`clients.local.json`、`groups.local.json`、现行导出、`hysteria2-certificate.sha256` 和 `*.snapshot.local.json`。进行中的客户端、入站、Hysteria2 和安装 journal 不进入归档，锁和临时文件也不进入。`migrate inspect` 只列出相对路径、字节数和种类，不打印文件正文。`migrate import` 把节点文件写入当前数据根，并把操作员配置写回这条命令使用的配置路径。`--plan` 不写文件。非交互或 `--json` 必须带 `--apply`。已有内容不同的文件，包括节点状态，在没有 `--replace` 时整次导入都不写入。内容相同则保留，并重新收紧权限。
+
+SSH 客户端文件默认不在归档里。它们仍是单独的前提：安装器不创建 `.ssh`，RouteQuay 也不生成密钥。只有同时给出 `--include-ssh` 和至少一个 `--ssh-file`，才会把这些普通文件打进包。导入时必须再次给出 `--include-ssh`，才会按文件名写到当前用户的 `.ssh` 目录。命令不打印文件内容，也不改写内容。导入时如果没有这个显式参数，归档里的 SSH 成员会被跳过。
 
 `config.json` 里的 `nodes` 只记录 SSH 别名等操作员配置，不能代替 `local\private\cli-nodes\<node>\` 下的节点状态。更新之后，`%USERPROFILE%\.routequay\` 里可能仍然只有 `config.json`，没有节点状态。这时 `routequay pull <node>` 在 SSH 之前失败，代码是 `SETUP_REQUIRED`（退出码 2）。这是预期结果。同一情况下 `status` 仍会尝试 SSH，连不上时可以是 `SSH_UNAVAILABLE`（退出码 4）。这是两条命令的预期差别。标准输出为空且标准错误出现 `Permission denied` 时，代码是 `SSH_AUTH_FAILED`（退出码仍是 4）。当前出口没有被操作员自己的云安全组放行时，常见结果是 `SSH_UNAVAILABLE`。
 

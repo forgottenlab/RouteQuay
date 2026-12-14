@@ -43,6 +43,8 @@ The 2026-12-06 record is in the [testing notes](TESTING.zh-CN.md). This page doe
 
 The checkout CLI reads `allowCidrs` from the official operator config. When `ROUTEQUAY_CONFIG` is unset, that file is `%USERPROFILE%\.routequay\config.json` on Windows and `~/.routequay/config.json` elsewhere. It is not under the checkout `local/private`.
 
+The two data roots still do not migrate during install, update, or uninstall. `routequay migrate` is the explicit local pack and import. Its default archive does not include SSH client files. Those files stay a separate prerequisite unless `--include-ssh` and `--ssh-file` are used on pack, and `--include-ssh` is used again on import. That import writes the named files into the user `.ssh` directory and does not print their contents. RouteQuay still does not generate an SSH key.
+
 The field is a sibling of `ssh`, `dataDir`, and `nodes`. The shape is `"allowCidrs": []`. Each entry is a CIDR string with a prefix. It is not an object, not a bare IP, and not a field inside `ssh`. One list holds at most 16 entries. A same-named array on a node is merged with the root list. More than 16 entries after the merge is `HARDEN_CIDR_INVALID`. Two servers that share one operator egress use that one root list.
 
 The entries are source networks the host firewall should allow: the operator's current SSH or client egress. The VPS address belongs on the endpoint. After NAT or TUN, the server sees the public egress, unless a LAN address is truly what reaches the server. Several CIDRs cover TUN and direct paths, or more than one egress.
