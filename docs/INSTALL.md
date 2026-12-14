@@ -14,6 +14,8 @@ The optional local assistant skill lives in this repository at `.agents/skills/r
 
 OpenSSH, a configured SSH host alias, and known host keys are the same prerequisites as a checkout run.
 
+A blank Windows user profile can already include the OpenSSH client and still have no `.ssh` directory. On 2026-12-11, the clean Windows 11 virtual machine in the blank-computer simulation had OpenSSH_for_Windows_9.5p2 and no `.ssh` directory in that user profile. Before the virtual machine could connect to a node, the operator copied the SSH client configuration, known_hosts, and the needed private key files from an already configured host into that user `.ssh` directory. The installer does not create `.ssh`. RouteQuay does not generate an SSH key and does not write an SSH config. The record is in the [testing notes](TESTING.zh-CN.md).
+
 ## Obtain the v0.2.1 runtime
 
 1. Confirm that Node.js and npm are already installed. The required version is `engines.node` in `package.json` (currently `>=22.19.0`). The installer checks that version and does not install Node.js.

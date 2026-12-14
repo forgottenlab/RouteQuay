@@ -14,6 +14,8 @@
 
 OpenSSH、已配置的 SSH 主机别名和已知主机密钥，与在仓库目录中运行时相同。
 
+空白的 Windows 用户配置文件可以已经带有 OpenSSH 客户端，同时没有 `.ssh` 目录。2026-12-11，空白机模拟里那台干净的 Windows 11 虚拟机已有 OpenSSH_for_Windows_9.5p2，该用户配置文件下没有 `.ssh` 目录。虚拟机能够连接节点之前，操作员从已经配置好的主机，把 SSH 客户端配置、known_hosts 和所需私钥文件复制到该用户的 `.ssh` 目录。安装器不创建 `.ssh`。RouteQuay 不生成 SSH 密钥，也不写 SSH 配置。记录见[测试说明](TESTING.zh-CN.md)。
+
 ## 取得 v0.2.1 运行包
 
 1. 确认本机已经安装 Node.js 和 npm。版本以 `package.json` 的 `engines.node` 为准（当前为 `>=22.19.0`）。安装器只检查这个版本，不会代为安装 Node.js。
