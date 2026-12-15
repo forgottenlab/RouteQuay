@@ -316,7 +316,7 @@ FlClash 桌面端扫码仍然是已知失败。文件导入 `mihomo-profile` 或
 
 ## 本机配置迁移
 
-`routequay migrate pack`、`migrate inspect` 和 `migrate import` 由合成夹具覆盖。夹具使用临时目录，不连接 SSH，不读取仓库里的 `local/private`，也不写入真实用户主目录。POSIX 上，归档、导入后的私有文件是 0600，新建的私有目录是 0700。这项断言只在执行它的系统上成立。Windows ACL 仍走既有的私有文件保护；只在 Linux 上跑完测试时，不能写成已经执行 Windows ACL。
+`routequay migrate pack`、`migrate inspect` 和 `migrate import` 由合成夹具覆盖。夹具使用临时目录，不连接 SSH，不读取仓库里的 `local/private`，也不写入真实用户主目录。POSIX 上，归档、导入后的私有文件是 0600，新建的私有目录是 0700。这项断言只在执行它的系统上成立。Windows ACL 仍走既有的私有文件保护。只在 Linux 上跑完自动测试时，不能把那次自动测试写成已经执行 Windows ACL。2026-12-15 的 Windows 合成复测另行记录了归档、导入后的操作员配置、导入的合成密钥和导入后的节点状态的 ACL，见下文。
 
 默认打包不读取 SSH 客户端目录。点名 `--include-ssh` 与 `--ssh-file` 之后，检查输出不含私钥正文、UUID 或分享链接载荷。未再次给出 `--include-ssh` 的导入不写这些文件，也不改路径。给出之后，文件按基本名写入测试里的 `.ssh` 目录。操作员配置里的 `identityFile`、`ssh.configPath`、`knownHostsPath`，以及导入的 SSH 配置中 `IdentityFile`、`UserKnownHostsFile`、`CertificateFile` 的取值，只有基本名与已导入文件相同才会改到本次写入的文件。其它内容，包括 `Include`，保持原样。基本名没有被导入的路径保持不变。JSON 不包含这些路径的旧绝对位置，也不包含文件正文。
 
@@ -326,9 +326,23 @@ FlClash 桌面端扫码仍然是已知失败。文件导入 `mihomo-profile` 或
 
 没有在真实的检出目录和空白 Windows 用户配置之间做这次打包和导入，也没有在导入之后连接节点。2026-12-11 的空白机记录仍然是：安装器不创建 `.ssh`，RouteQuay 不生成 SSH 密钥，也不在未使用上述显式参数时写 SSH 客户端文件。
 
-**2026-12-14 Windows 合成检查，提交 `819ec0a`。** 使用隔离的临时用户配置和夹具。没有使用活动节点，没有使用真实密钥，没有触碰官方安装，也没有触碰真实用户数据根。`pack`、`inspect`、`--plan`、非交互且不带 `--apply` 的导入，以及带 `--include-ssh` 的 apply，行为与当时的文档一致。`--plan` 不写文件。不带 `--apply` 的导入退出码 2，代码 `MIGRATE_APPROVAL_REQUIRED`。随后对已有不同节点状态字节的 `--apply` 退出码 3，代码 `MIGRATE_REPLACE_REQUIRED`，已改过的本地字节保持原样。归档、导入后的操作员配置、导入后的节点状态和导入的 SSH 夹具，其 Windows ACL 只给当前用户。那次导入把 SSH 夹具按基本名写进了目标配置的 `.ssh`，操作员配置里的绝对路径仍指向来源配置，SSH 配置正文也没有改写。这次检查不能写成已经在 Windows 上复核过后来的路径改写。
+**2026-12-14 Windows 合成检查，提交 `819ec0a`。** 使用隔离的临时用户配置和夹具。没有使用活动节点，没有使用真实密钥，没有触碰官方安装，也没有触碰真实用户数据根。`pack`、`inspect`、`--plan`、非交互且不带 `--apply` 的导入，以及带 `--include-ssh` 的 apply，行为与当时的文档一致。`--plan` 不写文件。不带 `--apply` 的导入退出码 2，代码 `MIGRATE_APPROVAL_REQUIRED`。随后对已有不同节点状态字节的 `--apply` 退出码 3，代码 `MIGRATE_REPLACE_REQUIRED`，已改过的本地字节保持原样。归档、导入后的操作员配置、导入后的节点状态和导入的 SSH 夹具，其 Windows ACL 只给当前用户。那次导入把 SSH 夹具按基本名写进了目标配置的 `.ssh`，操作员配置里的绝对路径仍指向来源配置，SSH 配置正文也没有改写。`819ec0a` 在路径改写之前。后来的 Windows 路径改写复测是下面的 2026-12-15 记录，不要把 `819ec0a` 写成已经复核过改写后的路径。
 
 同一提交上的 Windows `npm run check` 停在单元测试。五个更早的测试在 `symlinkSync` 得到 `EPERM`，因为该 Windows 账户不能创建符号链接。当时的迁移符号链接测试也在创建夹具时得到同一个 `EPERM`，还没有执行到拒绝断言。两项 Hysteria2 测试因为 OpenSSL 找不到 `openssl.cnf` 失败。迁移 CLI 测试 10 项里通过 9 项。这些失败不是 Linux CI 的结果。这次没有把真实检出目录的机密打进包，也没有在导入之后对节点做 SSH 连接。
+
+**2026-12-15（Asia/Shanghai）Windows 路径改写复测，提交 `1e98370`。** 在 Windows 主机上用直接安装的 Node.js v22.19.0 运行。只用隔离的合成用户配置和夹具。没有打包真实检出目录的机密，没有触碰官方安装，也没有触碰真实用户数据根。没有连接节点，也没有在导入之后做 SSH 连接。
+
+- `pack` 退出码 0，状态 `packed`，SSH 客户端文件已包含，`rawSecretValuesEmitted` 为 `false`，`remoteContact` 为 `false`。
+- `inspect` 退出码 0，状态 `inspected`。
+- 带 `--include-ssh` 的 `--plan` 退出码 0，状态 `planned`，`sshReferencesRewritten` 为 3。没有写入目标操作员配置，也没有写入目标 `.ssh`。
+- `--json` 且不带 `--apply` 的导入退出码 2，代码 `MIGRATE_APPROVAL_REQUIRED`，没有写入。
+- `--apply` 且不带 `--include-ssh` 的导入退出码 0，状态 `imported`，SSH 已跳过，`sshReferencesRewritten` 为 0。操作员配置里的路径保持不变，SSH 文件没有写入。
+- `--apply --include-ssh` 的导入退出码 0，状态 `imported`，SSH 已导入，`sshReferencesRewritten` 为 3。导入后的 `identityFile` 和 `ssh.configPath` 指向目标 `.ssh`。没有打进包的 known_hosts 路径仍是来源绝对路径。目标密钥和目标 SSH 配置都已存在。导入后的 SSH 配置里，`IdentityFile` 指向目标密钥，不再包含来源密钥路径。`rawSecretValuesEmitted` 为 `false`，`remoteContact` 为 `false`。命令输出不含合成来源配置的名称。
+- 再次以相同参数导入，退出码 0，状态 `unchanged`。
+- 在本地改过目标节点状态之后，`--apply --include-ssh` 的导入退出码 3，代码 `MIGRATE_REPLACE_REQUIRED`，已改过的本地字节保持原样。
+- 归档、导入后的操作员配置、导入的合成密钥和导入后的节点状态，其 Windows ACL 只给当前用户，权限是完全控制。
+
+这次复测不代替把真实检出目录迁到一台空白 Windows 电脑，也不代替导入之后对节点的 SSH 连接。上面的 Linux 自动测试仍然没有执行 Windows ACL。
 
 ## Windows 安装器
 
