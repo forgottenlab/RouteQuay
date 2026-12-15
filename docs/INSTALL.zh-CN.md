@@ -19,7 +19,7 @@ OpenSSH、已配置的 SSH 主机别名和已知主机密钥，与在仓库目�
 ## 取得 v0.2.1 运行包
 
 1. 确认本机已经安装 Node.js 和 npm。版本以 `package.json` 的 `engines.node` 为准（当前为 `>=22.19.0`）。安装器只检查这个版本，不会代为安装 Node.js。
-2. 从 GitHub Release 标签 `v0.2.1` 下载 `routequay-runtime-win.zip`。这份文件由 `npm run pack:runtime` 生成，文件名本身不带版本号；版本写在 Release 标签和包内 `package.json` 的 `0.2.1`。
+2. 从 GitHub Release 标签 `v0.2.1` 下载 `routequay-runtime-win.zip`。那份已发布资产才是这个官方版本的安装包。另外，在选定提交上执行 `npm run pack:runtime`，会在 `dist/` 写出同名压缩包。安装已发布版本请用 Release 下载；只有验收某一提交时，才使用从该提交打出的包。文件名本身不带版本号；已发布版本写在 Release 标签和该 Release 包内 `package.json` 的 `0.2.1`。
 3. 解压整个压缩包。PowerShell 安装脚本位于解压目录的 `scripts/install.ps1`，并且要和包内的 `package.json`、程序文件放在一起运行。
 
 ## 安装
@@ -36,7 +36,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Yes -
 
 没有安装标记的检出目录使用仓库根作为数据根，节点状态在仓库的 `local\private`。两处数据根各自保留。安装、更新和卸载都不会把一处迁到另一处。在检出目录里创建的节点状态，已安装的 `routequay` 看不到。要使用那些状态，在安装数据根里安装或接管该节点，或让 `--data-dir` 指向检出目录。`--data-dir` 是包含 `local\private` 的数据根，不是 `local\private` 本身。没有安装标记时，`config.json` 里的 `dataDir` 不会把检出目录的数据根改到用户主目录。
 
-`routequay migrate` 是显式的本机打包和导入。安装、更新和卸载不会调用它，它也不连接节点。`migrate pack` 写入私有 `.tar.gz`。省略 `--out` 时，文件在当前数据根的 `local\private\migrate\routequay-state.tar.gz`。归档已经存在时保持原文件，命令返回 `OUTPUT_EXISTS`。归档包含这条命令正在读取的操作员配置（文件不存在则没有这一项），以及当前数据根里允许的节点文件：`state.local.json`、`clients.local.json`、`groups.local.json`、现行导出、`hysteria2-certificate.sha256` 和 `*.snapshot.local.json`。进行中的客户端、入站、Hysteria2 和安装 journal 不进入归档，锁和临时文件也不进入。`migrate inspect` 只列出相对路径、字节数和种类，不打印文件正文。`migrate import` 把节点文件写入当前数据根，并把操作员配置写回这条命令使用的配置路径。`--plan` 不写文件。非交互或 `--json` 必须带 `--apply`。已有内容不同的文件，包括节点状态，在没有 `--replace` 时整次导入都不写入。内容相同则保留，并重新收紧权限。
+`routequay migrate` 是显式的本机打包和导入。该命令已合入 `main`，尚未进入已发布的 v0.2.1 运行包；使用需要源码检出，或从对应提交构建的候选运行包。安装、更新和卸载不会调用它，它也不连接节点。`migrate pack` 写入私有 `.tar.gz`。归档含本地机密，按私有备份保管，不要放到公开位置。省略 `--out` 时，文件在当前数据根的 `local\private\migrate\routequay-state.tar.gz`。归档已经存在时保持原文件，命令返回 `OUTPUT_EXISTS`。归档包含这条命令正在读取的操作员配置（文件不存在则没有这一项），以及当前数据根里允许的节点文件：`state.local.json`、`clients.local.json`、`groups.local.json`、现行导出、`hysteria2-certificate.sha256` 和 `*.snapshot.local.json`。进行中的客户端、入站、Hysteria2 和安装 journal 不进入归档，锁和临时文件也不进入。`migrate inspect` 只列出相对路径、字节数和种类，不打印文件正文。`migrate import` 把节点文件写入当前数据根，并把操作员配置写回这条命令使用的配置路径。`--plan` 不写文件。非交互或 `--json` 必须带 `--apply`。已有内容不同的文件，包括节点状态，在没有 `--replace` 时整次导入都不写入。内容相同则保留，并重新收紧权限。
 
 SSH 客户端文件默认不在归档里。它们仍是单独的前提：安装器不创建 `.ssh`，RouteQuay 也不生成密钥。只有同时给出 `--include-ssh` 和至少一个 `--ssh-file`，才会把这些普通文件打进包。导入时必须再次给出 `--include-ssh`，才会按文件名写到当前用户的 `.ssh` 目录。命令不打印文件内容。没有这个显式参数时，导入会跳过归档里的 SSH 成员，并且不改写路径。给出之后，操作员配置里的 `identityFile`、`ssh.configPath`、`knownHostsPath`，以及导入的 SSH 配置中 `IdentityFile`、`UserKnownHostsFile`、`CertificateFile` 的取值，只有基本名与已导入文件相同才会改到本次写入的文件。其它内容，包括 `Include`，保持原样。基本名没有被导入的路径保持不变。
 
@@ -150,4 +150,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Actio
 npm run pack:runtime
 ```
 
-压缩包写到 `dist/routequay-runtime-win.zip`。这就是标签 `v0.2.1` 附带的资产。打包不会创建 tag，也不会创建 GitHub Release。技能目录 `.agents/skills/routequay/` 不在这份压缩包里。
+压缩包写到 `dist/routequay-runtime-win.zip`。文件名本身不带版本号。在拟发布提交上打包、并随 GitHub Release 标签上传的那份，才是正式资产。在 `main` 其他提交上打出的压缩包是该提交的候选包；即使包内 `package.json` 仍写着 `0.2.1`，也不能称为已发布的 `v0.2.1` 资产。打包不会创建 tag，也不会创建 GitHub Release。技能目录 `.agents/skills/routequay/` 不在这份压缩包里。
