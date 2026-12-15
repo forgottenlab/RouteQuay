@@ -1,5 +1,8 @@
 #!/usr/bin/env node
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { importMigration, inspectMigration, packMigration, type MigrateView } from '../../../packages/core/src/migrate.ts';
 import { AdoptionError, createOpenSshTransport, runAdoption, runClientGroups, type AdoptionOptions, type AdoptionResult, type AdoptionTransport, type ClientGroupCommand } from '../../../packages/core/src/xray-adoption.ts';
 import { isGroupName } from '../../../packages/core/src/client-groups.ts';
 import { isLocalLabel } from '../../../packages/core/src/xray-client.ts';
@@ -35,6 +38,9 @@ export const help = `routequay — 通过 OpenSSH 接管现有 Xray
   routequay group <node> add-member <name> --client <ref> [--json]
   routequay group <node> remove-member <name> --client <ref> [--json]
   routequay init-config
+  routequay migrate pack [--out <文件>] [--include-ssh --ssh-file <文件>] [--data-dir <path>] [--json]
+  routequay migrate inspect <归档> [--json]
+  routequay migrate import <归档> [--plan | --apply] [--replace] [--include-ssh] [--data-dir <path>] [--json]
 
 默认 SSH Host 与 node 同名；接管后复用已保存的 Host。
 若用户配置里的节点写了 sshAlias，且命令没有 --ssh，则用该别名。
@@ -45,6 +51,12 @@ BatchMode=yes、StrictHostKeyChecking=yes、ForwardAgent=no、ClearAllForwarding
 这两个路径必须是已存在的普通文件，不能是符号链接。POSIX 上密钥文件不能对组或其他用户可读。空的或过大的密钥和配置文件也会被拒绝。上述情况都在启动 ssh 之前失败，终端只给出错误码。
 init-config 在用户数据目录创建 config.json。文件已存在时拒绝覆盖，退出码 2，并且只打印路径。init 是同一命令。
 模板不包含 ssh.configPath 和 identityFile。需要时再写自己机器上已经存在的路径；用不到就不要加。占位路径不会被传给 ssh。
+migrate 只在本机打包、查看或导入已有本地状态。不连接节点，不修改远端 Xray、防火墙或云安全组，不上传归档，也不生成订阅地址。安装、更新和卸载不会调用它，两处数据根也不会自动迁移。
+pack 写入私有 .tar.gz。省略 --out 时，文件是当前数据根下的 local/private/migrate/routequay-state.tar.gz。该文件已存在时拒绝覆盖。--out 若已是目录，则在该目录写入同名文件，且不新建这个目录。
+归档包含这条命令正在读取的操作员配置（文件不存在则没有这一项），以及当前数据根里允许的节点状态、客户端元数据、分组、现行导出、证书指纹和快照。进行中的客户端、入站、Hysteria2 和安装 journal，以及锁、临时文件，都不打进包。
+默认不包含 SSH 客户端文件。SSH 客户端配置、known_hosts 和私钥仍要单独准备，除非同时使用 --include-ssh 和 --ssh-file。--ssh-file 可重复，只接受普通文件，不接受符号链接。导入这些文件必须再次给出 --include-ssh，并且按文件名写入当前用户的 .ssh 目录。不生成密钥，不打印文件内容。未再次给出 --include-ssh 时不改写路径，并跳过这些成员。给出之后，操作员配置里的 identityFile、ssh.configPath、knownHostsPath，以及导入的 SSH 配置中 IdentityFile、UserKnownHostsFile、CertificateFile 的取值，只有基本名与已导入文件相同才会改到本次写入的文件。其它内容，包括 Include，保持原样。
+inspect 只列出相对路径、字节数和种类。
+import 把节点文件写入当前数据根，把操作员配置写回这条命令使用的配置路径。--plan 不写文件。--plan 与 --apply 不能同时使用。非交互或 --json 必须带 --apply。已有内容不同的文件，包括节点状态，默认整次导入都不写入；确认替换时加 --replace。内容相同则保留并重新收紧权限。
 setup 接管已有实例；干净 Debian 13 / Ubuntu 24.04 LTS 可安装固定 Xray 26.11.9。
 自动识别架构、systemd、包管理器及文件权限能力；缺依赖时停止，不自动安装包。
 空机交互模式展示计划并确认一次；非交互安装必须指定 --apply。
@@ -409,6 +421,87 @@ function appendGroupLines(lines: string[], result: AdoptionResult): void {
     if (line) lines.push(line);
   }
 }
+function renderMigrate(result: MigrateView): string {
+  const sshText = { omitted: '未包含', included: '包含', skipped: '已跳过', imported: '已导入', absent: '归档中没有' }[result.sshClientFiles];
+  const lines = [`迁移 ${result.status}`];
+  if (result.archive) lines.push(`归档 ${result.archive}`);
+  lines.push(`操作员配置 ${result.includesOperatorConfig ? '包含' : '不含'}`);
+  lines.push(`SSH 客户端文件 ${sshText}`);
+  lines.push(result.nodes.length ? `节点 ${result.nodes.join(', ')}` : '节点 无');
+  for (const member of result.members) {
+    if (member.kind === 'manifest') continue;
+    const action = member.action ? ` · ${member.action}` : '';
+    const key = member.containsPrivateKey ? ' · 含私钥材料' : '';
+    lines.push(`${member.path} · ${member.kind} · ${member.bytes}${action}${key}`);
+  }
+  if (typeof result.sshReferencesRewritten === 'number' && result.sshReferencesRewritten > 0) {
+    lines.push(`SSH 路径改写 ${result.sshReferencesRewritten}`);
+  }
+  if (result.conflicts.length) lines.push(`冲突 ${result.conflicts.join(', ')}`);
+  if (result.nodeStateConflicts.length) lines.push(`节点状态冲突 ${result.nodeStateConflicts.join(', ')}`);
+  if (result.omitted?.length) lines.push(`未打包 ${result.omitted.map(item => item.path).join(', ')}`);
+  if (result.omittedUnlisted) lines.push(`未列出的文件 ${result.omittedUnlisted}`);
+  lines.push('未输出机密原文');
+  lines.push('未连接节点');
+  if (result.code) lines.push(`原因 ${result.code}`);
+  return lines.join('\n');
+}
+function migrateExit(result: MigrateView): number {
+  if (result.code === 'MIGRATE_REPLACE_REQUIRED' || result.code === 'NODE_BUSY') return 3;
+  if (result.code === 'NODE_LOCK_CLEANUP_FAILED') return 4;
+  return result.code ? 2 : 0;
+}
+function parseMigrateArguments(args: string[]) {
+  if (args[0] !== 'migrate') throw new AdoptionError('USAGE');
+  const action = args[1];
+  if (action !== 'pack' && action !== 'inspect' && action !== 'import') throw new AdoptionError('USAGE');
+  const parsed = { action, json: false, plan: false, apply: false, replace: false, includeSsh: false, sshFiles: [] as string[], out: undefined as string | undefined, dataDir: undefined as string | undefined, archive: undefined as string | undefined };
+  const seen = new Set<string>();
+  for (let index = 2; index < args.length; index += 1) {
+    const flag = args[index]!;
+    if (!flag.startsWith('-')) {
+      if (parsed.archive || action === 'pack') throw new AdoptionError('USAGE');
+      parsed.archive = flag;
+      continue;
+    }
+    if (flag !== '--ssh-file' && seen.has(flag)) throw new AdoptionError('DUPLICATE_OPTION');
+    if (flag !== '--ssh-file') seen.add(flag);
+    if (flag === '--json') parsed.json = true;
+    else if (flag === '--plan' || flag === '--apply' || flag === '--replace') {
+      if (action !== 'import') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      if (flag === '--plan') parsed.plan = true;
+      if (flag === '--apply') parsed.apply = true;
+      if (flag === '--replace') parsed.replace = true;
+    } else if (flag === '--include-ssh') {
+      if (action === 'inspect') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+      parsed.includeSsh = true;
+    } else if (flag === '--ssh-file' || flag === '--out' || flag === '--data-dir') {
+      const value = args[++index];
+      if (!value || value.startsWith('-')) throw new AdoptionError('OPTION_VALUE_REQUIRED');
+      if (flag === '--ssh-file') {
+        if (action !== 'pack') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+        parsed.sshFiles.push(value);
+      }
+      if (flag === '--out') {
+        if (action !== 'pack') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+        parsed.out = value;
+      }
+      if (flag === '--data-dir') {
+        if (action === 'inspect') throw new AdoptionError('OPTION_NOT_APPLICABLE');
+        parsed.dataDir = value;
+      }
+    } else throw new AdoptionError('UNKNOWN_OPTION');
+  }
+  if (parsed.plan && parsed.apply) throw new AdoptionError('CONFLICTING_OPTIONS');
+  if (parsed.sshFiles.length && !parsed.includeSsh) throw new AdoptionError('MIGRATE_SSH_OPT_IN_REQUIRED');
+  if (parsed.includeSsh && action === 'pack' && parsed.sshFiles.length === 0) throw new AdoptionError('MIGRATE_SSH_FILE_REQUIRED');
+  if (action !== 'pack' && !parsed.archive) throw new AdoptionError('USAGE');
+  return parsed;
+}
+function sshClientDirectory(env: NodeJS.ProcessEnv): string {
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim();
+  return join(home ? resolve(home) : homedir(), '.ssh');
+}
 export function renderGroupResult(result: AdoptionResult): string {
   const lines = [`${result.nodeId} · ${result.status}`, `检查时间 ${result.checkedAt}`];
   if (typeof result.groupFile === 'string') lines.push(`本地分组 ${result.groupFile}`);
@@ -462,6 +555,53 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
       const result = await runHysteriaAttach(command, root, createOpenSshTransport(operatorSshFiles(config, command.nodeId)), confirm);
       console.log(command.json ? JSON.stringify(result) : renderHumanResult(result));
       return result.code ? (['hysteria2-added-local-handoff-failed'].includes(String(result.status)) ? 4 : 2) : 0;
+    }
+    if (args[0] === 'migrate') {
+      const command = parseMigrateArguments(args);
+      const configPath = operatorConfigPath(env);
+      const config = readOperatorConfig(configPath);
+      const root = resolveStateRoot(programRoot, { dataDir: command.dataDir, configuredDataDir: config?.dataDir, env });
+      const sshDirectory = sshClientDirectory(env);
+      const print = (result: MigrateView) => {
+        console.log(command.json ? JSON.stringify(result) : renderMigrate(result));
+        return migrateExit(result);
+      };
+      if (command.action === 'pack') {
+        return print(packMigration({
+          dataRoot: root, operatorConfigPath: configPath, outputPath: command.out, includeSsh: command.includeSsh, sshFiles: command.sshFiles
+        }));
+      }
+      if (command.action === 'inspect') return print(inspectMigration(command.archive!));
+      const preview = importMigration({
+        archivePath: command.archive!, dataRoot: root, operatorConfigPath: configPath, sshDirectory,
+        replace: command.replace, includeSsh: command.includeSsh, apply: false
+      });
+      if (command.plan) return print(preview);
+      if (preview.conflicts.length && !command.replace) {
+        return print(importMigration({
+          archivePath: command.archive!, dataRoot: root, operatorConfigPath: configPath, sshDirectory,
+          replace: false, includeSsh: command.includeSsh, apply: true
+        }));
+      }
+      let apply = command.apply;
+      if (!apply) {
+        if (process.stdin.isTTY && !command.json) {
+          console.log(renderMigrate(preview));
+          console.log('将只写入本机。不连接节点，不修改远端 Xray、防火墙或云安全组。');
+          const prompt = createInterface({ input: process.stdin, output: process.stdout });
+          try { apply = /^y(?:es)?$/i.test((await prompt.question('执行此导入？[y/N] ')).trim()); }
+          finally { prompt.close(); }
+        }
+        if (!apply) {
+          const refused: MigrateView = { ...preview, status: 'refused', changed: false, code: 'MIGRATE_APPROVAL_REQUIRED' };
+          console.log(command.json ? JSON.stringify(refused) : renderMigrate(refused));
+          return 2;
+        }
+      }
+      return print(importMigration({
+        archivePath: command.archive!, dataRoot: root, operatorConfigPath: configPath, sshDirectory,
+        replace: command.replace, includeSsh: command.includeSsh, apply: true
+      }));
     }
     if (args[0] === 'init-config' || args[0] === 'init') {
       if (args.slice(1).some(arg => arg !== '--json')) throw new AdoptionError('UNKNOWN_OPTION');
@@ -547,7 +687,8 @@ export async function main(args = process.argv.slice(2), env: NodeJS.ProcessEnv 
       return failure.exitCode;
     }
     const body = { schemaVersion: 'vpncp-result-v1', operation: args[0], status: 'failed', code: failure.code,
-      changed: false, checkedAt: new Date().toISOString(), details: failure.details };
+      changed: false, checkedAt: new Date().toISOString(), details: failure.details,
+      ...(args[0] === 'migrate' ? { rawSecretValuesEmitted: false, remoteContact: false } : {}) };
     console.log(args.includes('--json') ? JSON.stringify(body) : `操作失败 ${failure.code}${failure.details?.reason ? '\n' + failure.details.reason : ''}`);
     if (!args.includes('--json') && failure.details?.missingCommands?.length) {
       console.log(`缺少工具 ${failure.details.missingCommands.join(', ')}`);

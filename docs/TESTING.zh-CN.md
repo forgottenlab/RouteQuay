@@ -9,6 +9,7 @@
 - Hysteria2 与双栈的仓库检查仍然只有本地 mock 和临时证书夹具。这些检查不连接真实 SSH，不在已接管节点上改 8444 的 REALITY 入站，也不创建云安全组规则。默认 `setup` 仍然只生成 VLESS/REALITY。本地夹具覆盖 `export --to hysteria2|hysteria2-qr|mihomo-dual` 的再次导出：不带 `--hysteria2-ca` 时，Mihomo YAML 使用探测给出的服务器叶子证书 `fingerprint`，`skip-cert-verify` 保持 false；URI 与二维码使用同一 SHA-256 的官方查询参数 `pinSHA256`，并且没有 `insecure`。拿不到指纹时这三种导出都是 `HYSTERIA2_CERT_UNAVAILABLE`。没有该字段的旧文件再导出时是 `OUTPUT_EXISTS`，不覆盖；`pull` 或新的 `--out` 路径才会写出新文件。本仓库的云环境没有做这次 QUIC 或客户端导入。夹具通过不能写成下文的实机，那次实机也不能写成所有线路都已证明。
 - 2026-12-06（Asia/Shanghai）：一台新的空测试机上做了隔离 REALITY 与 Hysteria2/QUIC 出口自检，以及客户端导入和一次测速。同日在 `ee1a07a` 上，REALITY 格式的 `export --out` 到已有新目录失败，默认路径导出成功。原因是单次导出把该目录当成文件去读，原始文件系统错误被包成 `LOCAL_OR_REMOTE_OPERATION_FAILED`。本地夹具已覆盖修复。同日在同一台 Windows 操作员机器上，对同一台当天 Hysteria2 记录里的测试主机，用 `2fa278aa8df82648a60cf6d64ef3b8236d050b19` 复测了 REALITY `export --out`：先建好目录再传入，五种格式首次为 `exported`，同字节再次导出为 `unchanged`，`LOCAL_OR_REMOTE_OPERATION_FAILED` 没有再出现。详见下文。
 - 2026-12-14（Asia/Shanghai）：Windows 11 虚拟机模拟空白电脑。虚拟机安装了 Node.js，官方 RouteQuay 0.2.1 安装成功，官方数据根是干净的。PowerShell 执行策略为 Restricted，因此使用 `npm.cmd` 和 `routequay.cmd`。俄勒冈节点上已经有 Xray，这次是把该节点接管进虚拟机的官方数据根，不是空机首装。`status`、`pull`、`export` 和再次 `export` 与预期相符，再次导出为 `unchanged`。约 16:31 复核：`status` 退出码 0，`managed`，SSH 已连接，服务 `active`，Xray 26.11.9，`diskMatchesRunning` 为 `true`；`pull` 退出码 0，`unchanged`，全部输出文件未变；原始 REALITY `mihomo-profile` 与原始双栈 profile 的哈希未变。FlClash 0.9.5 便携版按文件导入原始导出，经客户端自己的本地 HTTP 与 SOCKS 监听做隔离 HEAD，得到最终 HTTP 204。编辑过的副本上的便携 Mihomo 检查是实验室检查，不是这次文件导入。东京的 Ubuntu 与 Debian 没有接管；SSH 超时，云防火墙没有按当前出口配完整。这不是产品失败，也不影响俄勒冈这条主路径。2026-12-11，这台虚拟机已有 OpenSSH 客户端（OpenSSH_for_Windows_9.5p2），该用户配置文件没有 `.ssh`。能够连接节点之前，操作员从已配置主机复制了 SSH 客户端配置、known_hosts 和所需私钥文件。这是连接前提，与 2026-12-14 的客户端检查分开。安装器不创建 `.ssh`。RouteQuay 不生成 SSH 密钥，也不写 SSH 配置。详见下文「2026-12-14 Windows 空白机模拟」。
+- `routequay migrate` 的仓库检查只有合成夹具。`pack`、`inspect` 和 `import` 不连接 SSH，不读取活动节点状态。默认归档包含这条命令正在读取的操作员配置（文件不存在则没有），以及数据根里允许的节点状态、客户端元数据、分组、现行导出、证书指纹和快照。进行中的 journal、安装 journal、锁和临时文件不进入归档。默认不包含 SSH 客户端文件。`--include-ssh` 必须再带 `--ssh-file` 才会把点名的普通文件放进归档；导入这些文件要再次给出 `--include-ssh`，并按文件名写入测试给出的用户 `.ssh` 目录。只有这次导入了这些文件时，基本名相符的路径才会改到目标文件；没有导入时不改路径。终端和 JSON 只列相对路径、字节数和种类，并带 `rawSecretValuesEmitted: false`。路径穿越、符号链接成员和允许名单之外的归档成员会拒绝，并且不在目标外写文件。已有内容不同时，`--apply` 在没有 `--replace` 的情况下整次不写入。内容相同则保留并重新收紧权限。这些夹具不代替把真实检出目录迁到一台空白 Windows 电脑，也不代替迁完之后的 SSH 连接。
 
 - 已归档的 Ubuntu 24.04 LTS、Debian 13 实机验收：首次安装、状态校验、客户端导出、v2rayN 实际 HTTPS 请求均通过。
 - 2026-11-21（Asia/Shanghai，UTC+8）在这两台已测 VPS 上补充了有限的 Mihomo、FlClash 与 v2rayN 二维码图像导入记录。边界见下文同名小节，不扩大发行版或客户端范围，也不改写更早的安装验收。
@@ -69,7 +70,7 @@ Linux、Node.js v22.23.4 上执行 `npm ci --ignore-scripts --no-audit --no-fund
 本节只记录 PR #9 进入 `main`（`81bcb1f`）之后，在操作员 Windows 机器上已经核对过的安装更新和 `pull`。不写主机名、地址或文件哈希，也不把这次核对写成新的客户端握手或发行版范围。
 
 - 在检出目录执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Action update -Yes`。它更新现有目标目录中的程序文件，不删除用户配置。当时没有同时使用 `-ConfirmPath`。当前用户 PATH 已经包含程序目录，安装器输出 `pathUpdated` 为 `false`。
-- 带安装标记 `routequay-install.json` 的安装使用 `%USERPROFILE%\.routequay\`，也可以用 `--data-dir` 或 `ROUTEQUAY_DATA_DIR`。没有安装标记的检出使用仓库里的 `local/private`。两处数据根不会自动迁移。检出目录里的节点状态，已安装的 `routequay` 看不到。
+- 带安装标记 `routequay-install.json` 的安装使用 `%USERPROFILE%\.routequay\`，也可以用 `--data-dir` 或 `ROUTEQUAY_DATA_DIR`。没有安装标记的检出使用仓库里的 `local/private`。两处数据根不会自动迁移。安装、更新和卸载也不迁移。检出目录里的节点状态，已安装的 `routequay` 看不到。要把它带进另一个数据根，使用显式的 `routequay migrate`。见下文「本机配置迁移」。
 - 更新之后，`%USERPROFILE%\.routequay\` 里可以只有 `config.json`，没有节点状态。此时 `routequay pull <node>` 在 SSH 之前返回 `SETUP_REQUIRED`。`config.json` 里的 `nodes` 不能代替节点状态。
 - 检出目录里已经有节点状态时，`pull` 仍先通过 SSH 探测。SSH 无法连接时，正式错误是 `SSH_UNAVAILABLE`（退出码 4），五个现行文件不写入、也不改动。`SSH_AUTH_FAILED` 是另一条错误。
 
@@ -312,6 +313,36 @@ FlClash 桌面端扫码仍然是已知失败。文件导入 `mihomo-profile` 或
 - 2026-11-21 仍未把官方文件的隔离 HTTPS 写成新的状态码与出口矩阵，也不覆盖全部 Mihomo 与 Xray 版本组合。FlClash 0.9.4 对官方 `mihomo-profile` 的文件导入以 2026-11-23 复测为准。
 - sing-box JSON 通过 `sing-box check -c` 只说明 1.14.4 能加载该文件。2026-11-23 复测中，官方导出 JSON 对 Xray 26.11.9 的 REALITY 握手失败，错误为 `reality verification failed`。官方 sing-box 1.14.4 会从 REALITY ClientHello 去掉 `X25519MLKEM768`。同一路径上，Mihomo 1.19.33 使用官方字段 `reality-opts.support-x25519mlkem768: true` 时成功。这不构成削弱服务器 REALITY、修改 `minClientVer` 或添加非官方 sing-box JSON 字段的依据。
 - 2026-12-14 的 Windows 空白机模拟只覆盖官方 RouteQuay 0.2.1 在干净官方数据根上的安装，把已有 Xray 的俄勒冈节点接管进该数据根之后的 `status`、`pull`、`export` 与再次 `export`，以及 FlClash 0.9.5 便携版对原始导出文件的文件导入和隔离 HEAD。它不覆盖虚拟机路径上的空机首装，也不覆盖 `harden`、`add-client`、`inbound`、`hysteria2` 的 apply，更新、卸载、本机分组，或在这台虚拟机上导入 v2rayN 或 sing-box。东京的 Ubuntu 与 Debian 没有接管，不能写成产品失败，也不能写成已经核对 `CLIENT_SELECTION_REQUIRED`。校园出口变化使静态云防火墙放行可能不再匹配；RouteQuay 不更新这些规则，操作员追加来源网段，不要先删除已有放行。编辑过的副本上的便携 Mihomo 检查不能写成这次 FlClash 文件导入。请求列表里的截断 select 组名不能写成已经认出 Hysteria2 出站。2026-12-11 的用户 `.ssh` 观察是连接前提：该用户配置文件没有 `.ssh`，操作员在连接前复制了 SSH 客户端配置、known_hosts 和所需私钥。它与 2026-12-14 的客户端检查分开。安装器不创建 `.ssh`。RouteQuay 不生成 SSH 密钥，也不写 SSH 配置。
+
+## 本机配置迁移
+
+`routequay migrate pack`、`migrate inspect` 和 `migrate import` 由合成夹具覆盖。夹具使用临时目录，不连接 SSH，不读取仓库里的 `local/private`，也不写入真实用户主目录。POSIX 上，归档、导入后的私有文件是 0600，新建的私有目录是 0700。这项断言只在执行它的系统上成立。Windows ACL 仍走既有的私有文件保护。只在 Linux 上跑完自动测试时，不能把那次自动测试写成已经执行 Windows ACL。2026-12-15 的 Windows 合成复测另行记录了归档、导入后的操作员配置、导入的合成密钥和导入后的节点状态的 ACL，见下文。
+
+默认打包不读取 SSH 客户端目录。点名 `--include-ssh` 与 `--ssh-file` 之后，检查输出不含私钥正文、UUID 或分享链接载荷。未再次给出 `--include-ssh` 的导入不写这些文件，也不改路径。给出之后，文件按基本名写入测试里的 `.ssh` 目录。操作员配置里的 `identityFile`、`ssh.configPath`、`knownHostsPath`，以及导入的 SSH 配置中 `IdentityFile`、`UserKnownHostsFile`、`CertificateFile` 的取值，只有基本名与已导入文件相同才会改到本次写入的文件。其它内容，包括 `Include`，保持原样。基本名没有被导入的路径保持不变。JSON 不包含这些路径的旧绝对位置，也不包含文件正文。
+
+来源里的符号链接会使打包返回 `PRIVATE_PATH_UNSAFE`，并且不写归档。这项断言只在当前进程能够创建符号链接时执行。创建失败且错误是 `EPERM` 或 `EACCES` 时，测试继续检查空数据根和缺少节点状态的拒绝，不把符号链接拒绝记成已经在该进程上执行。能创建符号链接的平台仍执行这项拒绝。
+
+`--plan` 不写目标。非交互且没有 `--apply` 时，CLI 返回 `MIGRATE_APPROVAL_REQUIRED`（退出码 2）。内容冲突且没有 `--replace` 时，退出码 3，代码 `MIGRATE_REPLACE_REQUIRED`，目标字节保持不变。安装器脚本不调用 `migrate`。
+
+没有在真实的检出目录和空白 Windows 用户配置之间做这次打包和导入，也没有在导入之后连接节点。2026-12-11 的空白机记录仍然是：安装器不创建 `.ssh`，RouteQuay 不生成 SSH 密钥，也不在未使用上述显式参数时写 SSH 客户端文件。
+
+**2026-12-14 Windows 合成检查，提交 `819ec0a`。** 使用隔离的临时用户配置和夹具。没有使用活动节点，没有使用真实密钥，没有触碰官方安装，也没有触碰真实用户数据根。`pack`、`inspect`、`--plan`、非交互且不带 `--apply` 的导入，以及带 `--include-ssh` 的 apply，行为与当时的文档一致。`--plan` 不写文件。不带 `--apply` 的导入退出码 2，代码 `MIGRATE_APPROVAL_REQUIRED`。随后对已有不同节点状态字节的 `--apply` 退出码 3，代码 `MIGRATE_REPLACE_REQUIRED`，已改过的本地字节保持原样。归档、导入后的操作员配置、导入后的节点状态和导入的 SSH 夹具，其 Windows ACL 只给当前用户。那次导入把 SSH 夹具按基本名写进了目标配置的 `.ssh`，操作员配置里的绝对路径仍指向来源配置，SSH 配置正文也没有改写。`819ec0a` 在路径改写之前。后来的 Windows 路径改写复测是下面的 2026-12-15 记录，不要把 `819ec0a` 写成已经复核过改写后的路径。
+
+同一提交上的 Windows `npm run check` 停在单元测试。五个更早的测试在 `symlinkSync` 得到 `EPERM`，因为该 Windows 账户不能创建符号链接。当时的迁移符号链接测试也在创建夹具时得到同一个 `EPERM`，还没有执行到拒绝断言。两项 Hysteria2 测试因为 OpenSSL 找不到 `openssl.cnf` 失败。迁移 CLI 测试 10 项里通过 9 项。这些失败不是 Linux CI 的结果。这次没有把真实检出目录的机密打进包，也没有在导入之后对节点做 SSH 连接。
+
+**2026-12-15（Asia/Shanghai）Windows 路径改写复测，提交 `1e98370`。** 在 Windows 主机上用直接安装的 Node.js v22.19.0 运行。只用隔离的合成用户配置和夹具。没有打包真实检出目录的机密，没有触碰官方安装，也没有触碰真实用户数据根。没有连接节点，也没有在导入之后做 SSH 连接。
+
+- `pack` 退出码 0，状态 `packed`，SSH 客户端文件已包含，`rawSecretValuesEmitted` 为 `false`，`remoteContact` 为 `false`。
+- `inspect` 退出码 0，状态 `inspected`。
+- 带 `--include-ssh` 的 `--plan` 退出码 0，状态 `planned`，`sshReferencesRewritten` 为 3。没有写入目标操作员配置，也没有写入目标 `.ssh`。
+- `--json` 且不带 `--apply` 的导入退出码 2，代码 `MIGRATE_APPROVAL_REQUIRED`，没有写入。
+- `--apply` 且不带 `--include-ssh` 的导入退出码 0，状态 `imported`，SSH 已跳过，`sshReferencesRewritten` 为 0。操作员配置里的路径保持不变，SSH 文件没有写入。
+- `--apply --include-ssh` 的导入退出码 0，状态 `imported`，SSH 已导入，`sshReferencesRewritten` 为 3。导入后的 `identityFile` 和 `ssh.configPath` 指向目标 `.ssh`。没有打进包的 known_hosts 路径仍是来源绝对路径。目标密钥和目标 SSH 配置都已存在。导入后的 SSH 配置里，`IdentityFile` 指向目标密钥，不再包含来源密钥路径。`rawSecretValuesEmitted` 为 `false`，`remoteContact` 为 `false`。命令输出不含合成来源配置的名称。
+- 再次以相同参数导入，退出码 0，状态 `unchanged`。
+- 在本地改过目标节点状态之后，`--apply --include-ssh` 的导入退出码 3，代码 `MIGRATE_REPLACE_REQUIRED`，已改过的本地字节保持原样。
+- 归档、导入后的操作员配置、导入的合成密钥和导入后的节点状态，其 Windows ACL 只给当前用户，权限是完全控制。
+
+这次复测不代替把真实检出目录迁到一台空白 Windows 电脑，也不代替导入之后对节点的 SSH 连接。上面的 Linux 自动测试仍然没有执行 Windows ACL。
 
 ## Windows 安装器
 

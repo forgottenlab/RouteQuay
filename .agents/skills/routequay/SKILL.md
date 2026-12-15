@@ -63,7 +63,7 @@ Path A 是产品。不加载本技能时，`routequay` 仍然完整可用。本�
 `example-node` 是操作员自己的 SSH 主机别名，不是预设服务器。省略 `--out` 时，文件写到当前私有数据目录；CLI 会打印路径。操作员没有指定目录时，不要另选一个目录。带 `--out` 时，不要新建目录。路径已经是目录时，在里面写入默认文件名。单次 `export`（含 `hysteria2`、`hysteria2-qr`、`mihomo-dual`）的路径还不存在时，把它当作文件路径，父目录必须已经存在。`pull` 与带 `--group` 的 `export` 的 `--out` 仍必须是已经存在的目录。
 
 ```text
-allowed-commands: setup status endpoint export pull add-client group init-config harden inbound hysteria2
+allowed-commands: setup status endpoint export pull add-client group init-config harden inbound hysteria2 migrate
 routequay status example-node
 routequay pull example-node --client inbound-1-client-1
 routequay pull example-node --group self
@@ -123,6 +123,23 @@ Mihomo 的 Hysteria2 出站用 `fingerprint` 固定证书。`skip-cert-verify` �
 `harden` 只做三件事：按来源限制的主机防火墙、SSH 仅密钥，以及 Xray 的 systemd 沙箱。防火墙优先 nftables；只有 ufw 或 firewalld 已经是活动防火墙时才改用它。只追加操作员给出的网段，不删除已有放行。网段来自操作员这次给出的 `--cidr`，或本机配置里已经写好的 `allowCidrs`。不要编造网段，也不要使用文档里的保留地址。当前 SSH 来源没有被覆盖时，命令会拒绝，不要改用别的办法继续。云安全组不创建、不覆盖、不删除。`harden` 不安装 Fail2ban，也不配置 CrowdSec、AppArmor、AIDE、auditd、Netdata、Prometheus 或 Grafana。
 
 `init-config` 只打印路径。文件已存在时退出码 2，输出仍然只有路径。不要打开该文件。
+
+## 本地迁移
+
+`migrate` 只处理本机文件。`migrate pack` 把当前数据根里允许的节点状态、客户端元数据、分组和现行导出打成私有归档，并带上这条命令正在读取的操作员配置；那个文件不存在时，归档里就没有它。`migrate inspect` 只列出相对路径、字节数和种类。`migrate import` 写入当前数据根。
+
+不连接节点，不改远端，不上传归档，不生成订阅地址。安装、更新和卸载不会自动迁移。
+
+默认打包不包含 SSH 客户端文件。需要时同时给出 `--include-ssh` 和 `--ssh-file`。导入这些文件还要再次给出 `--include-ssh`。终端不打印文件内容。没有再次给出这个参数时，不改写已有路径。给出之后，只有基本名与已导入文件相同的路径会改到本次写入的文件，其它内容保持原样。
+
+`migrate import --plan` 不写文件。非交互或 `--json` 没有 `--apply` 时返回 `MIGRATE_APPROVAL_REQUIRED`。已有不同内容默认不覆盖，整次导入不会写入；替换要显式 `--replace`。不要同时传入 `--plan` 和 `--apply`。
+
+```text
+routequay migrate pack
+routequay migrate inspect <归档>
+routequay migrate import <归档> --plan
+routequay migrate import <归档> --apply
+```
 
 ## 还没有的命令
 
